@@ -114,6 +114,19 @@ namespace Faey.Uploads
                 !Batch.Confirmed(null,null,null) && !Batch.Confirmed("",data.ID,null) &&
                 !Batch.Confirmed(null,data.ID,"other") && !Batch.Confirmed(data.ID,"other","other"),
                 "SDK success must match the assigned and requested IDs");
+            Check(Batch.AfterFailure(prefab,ErrorAction.Continue,true).Result &&
+                !Batch.AfterFailure(prefab,ErrorAction.Stop,true).Result,"Continue or stop on failure");
+            Check(Batch.AfterFailure(prefab,ErrorAction.Pause,false).IsCompleted && Batch.PausedRow == null,
+                "No pause after the final upload");
+            var paused = Batch.AfterFailure(prefab,ErrorAction.Pause,true);
+            Check(!paused.IsCompleted && Batch.PausedRow == prefab,"Pause while another target or avatar remains");
+            Batch.Resume(true);
+            Check(paused.Result && Batch.PausedRow == null,"Resume releases the queue");
+            paused = Batch.AfterFailure(prefab,ErrorAction.Pause,true);
+            Batch.Skip(true);
+            Check(!paused.Result && Batch.PausedRow == null,"Stop from pause");
+            q.onError = ErrorAction.Pause;
+            q.freeMemory = false;
             var seller = new VRCAvatar { ID = data.ID, AuthorId = "test", Lock = true };
             try
             {
@@ -267,6 +280,7 @@ namespace Faey.Uploads
             var folder = q.folder;
             var rows = JsonUtility.ToJson(q.rows[2]);
             var order = q.rows.ToArray();
+            Check(q.onError == ErrorAction.Pause && !q.freeMemory,"Error and memory settings persist");
             Check(q.rows[2].allowed == (Platforms.PC | Platforms.Android),"Avatar platforms persist");
             q.restoreTarget = false;
             q.delay = 90;
@@ -276,6 +290,7 @@ namespace Faey.Uploads
             Batch.Hook = "test";
             q.ResetSettings();
             Check(q.restoreTarget && q.platforms == Targets.Flag(EditorUserBuildSettings.activeBuildTarget),"Default to current target and return");
+            Check(q.onError == ErrorAction.Continue && q.freeMemory,"Default error and memory settings");
             Check(q.delay == 5 && q.retries == 3 && q.beep && !q.hide && Batch.Hook == "", "Restore upload defaults");
             Check(q.SceneBackground && q.background == new Color(.35f,.43f,.56f,1f), "Restore thumbnail defaults");
             Check(q.folder == folder && q.rows.SequenceEqual(order) && JsonUtility.ToJson(q.rows[2]) == rows,
