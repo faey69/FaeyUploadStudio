@@ -47,6 +47,7 @@ namespace Faey.Uploads
 
         void OnEnable()
         {
+            Q.InitializeTargets();
             foreach (var row in Q.rows) row.ShowNotices();
             EditorApplication.hierarchyChanged += Resolve;
             EditorApplication.projectChanged += Resolve;
@@ -122,7 +123,7 @@ namespace Faey.Uploads
                     using (new EditorGUI.DisabledScope(!Q.HasSceneAvatar))
                         if (GUILayout.Button(new GUIContent(T("sort"),T("sort.tooltip")))) Q.Sort();
                 }
-                PlatformControls();
+                PlatformControls(null);
                 settings = EditorGUILayout.Foldout(settings,T("settings"),true);
                 if (settings) Settings();
                 using (new EditorGUILayout.HorizontalScope())
@@ -153,26 +154,35 @@ namespace Faey.Uploads
             Footer();
         }
 
-        void PlatformControls()
+        void PlatformControls(Row row)
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-            GUILayout.Label(T("platform.title"),EditorStyles.boldLabel);
+            bool batch = row == null;
+            var mask = batch ? Q.platforms : row.allowed;
+            GUILayout.Label(T(batch ? "platform.title" : "platform.allowed"),EditorStyles.boldLabel);
             using (new EditorGUILayout.HorizontalScope())
             {
                 foreach (var target in Targets.Order)
                 {
                     var flag = Targets.Flag(target);
-                    bool selected = (Q.platforms & flag) != 0;
+                    bool selected = (mask & flag) != 0;
                     bool installed = Targets.Installed(target);
                     string hint = installed ? T("platform.tooltip") : T("platform.missing",Targets.Name(target));
                     using var disabled = new EditorGUI.DisabledScope(!installed && !selected);
                     bool next = EditorGUILayout.ToggleLeft(new GUIContent(Targets.Name(target),hint),selected,
                         GUILayout.Width(target == BuildTarget.Android ? 142 : 58));
-                    if (next != selected) Q.platforms ^= flag;
+                    if (next != selected)
+                    {
+                        mask ^= flag;
+                        if (batch) Q.platforms = mask;
+                        else row.allowed = mask;
+                    }
                 }
             }
-            string issue = Targets.Issue(Q.platforms);
+            string issue = batch ? Targets.Issue(mask) :
+                (mask & Q.platforms) == Platforms.None ? T("platform.noMatch") : "";
             if (issue != "") GUILayout.Label(issue,EditorStyles.wordWrappedMiniLabel);
+            else if (batch) GUILayout.Label(T("platform.hint"),EditorStyles.wordWrappedMiniLabel);
         }
 
         void Settings()
@@ -195,6 +205,7 @@ namespace Faey.Uploads
                     ClearPortrait();
                 }
             }
+            Q.restoreTarget = EditorGUILayout.ToggleLeft(new GUIContent(T("platform.return"),T("platform.return.tooltip")),Q.restoreTarget);
             Q.hide = EditorGUILayout.ToggleLeft(T("hide"),Q.hide);
             Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
             GUILayout.Label(T("hook"),EditorStyles.wordWrappedLabel);
@@ -256,7 +267,7 @@ namespace Faey.Uploads
             string warning = !r.source ? T("missing") : duplicate ? T("duplicate") :
                 id == "" && !r.needsId ? T("warning") : null;
             double seconds = r.status == "running" ? r.seconds + Batch.Now - Batch.Started : r.seconds;
-            string summary = T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
+            string summary = ((r.allowed & Q.platforms) == Platforms.None ? T("platform.excluded") : T(r.status)) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
                 (r.attempt > 0 ? "   ×" + r.attempt : "");
             bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 365 > position.width;
             using (new EditorGUILayout.HorizontalScope())
@@ -302,6 +313,7 @@ namespace Faey.Uploads
             if (!r.expanded) return;
             if (warning != null && r.hiddenWarning == null &&
                 Notice.Draw(warning,duplicate ? MessageType.Error : MessageType.Warning,true)) r.hiddenWarning = issue;
+            PlatformControls(r);
             if (r.completed != Platforms.None)
                 GUILayout.Label(T("platform.done",Targets.Names(Targets.Selected(r.completed))),EditorStyles.wordWrappedMiniLabel);
             if (r.source && id.Length > 0)
@@ -386,7 +398,7 @@ namespace Faey.Uploads
                 r.manualId = EditorGUILayout.TextField(r.manualId ?? "").Trim();
                 if (r.source && EditorUtility.IsPersistent(r.source))
                     r.writeBack = EditorGUILayout.ToggleLeft(T("write"),r.writeBack);
-                using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 || Targets.Issue(Q.platforms) != "" ||
+                using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 || (Q.platforms & r.allowed) == Platforms.None || Targets.Issue(Q.platforms) != "" ||
                     EditorApplication.isPlayingOrWillChangePlaymode);
                 if (GUILayout.Button(T("upload")) && EditorUtility.DisplayDialog(r.label,
                     T("replace",r.manualId) + (r.writeBack ? "\n" + T("write") : ""),T("upload"),T("cancel")))
@@ -396,11 +408,11 @@ namespace Faey.Uploads
 
         void Footer()
         {
-            int count = Q.rows.Count(r => r.included);
+            int count = Q.rows.Count(r => r.included && (Q.platforms & r.allowed) != Platforms.None);
             if (!Batch.Busy)
             {
                 using var disabled = new EditorGUI.DisabledScope(count == 0 || Targets.Issue(Q.platforms) != "" || EditorApplication.isPlayingOrWillChangePlaymode);
-                var freshRows = Q.rows.Where(r => r.included && r.source && r.Blueprint == "" && !r.needsId);
+                var freshRows = Q.rows.Where(r => r.included && (Q.platforms & r.allowed) != Platforms.None && r.source && r.Blueprint == "" && !r.needsId);
                 bool fresh = freshRows.Any();
                 if (hiddenFresh != null && !freshRows.SequenceEqual(hiddenFresh)) hiddenFresh = null;
                 if (fresh && hiddenFresh == null && Notice.Draw(T("warning"),MessageType.Warning)) hiddenFresh = freshRows.ToArray();

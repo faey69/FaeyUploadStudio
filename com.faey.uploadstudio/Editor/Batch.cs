@@ -42,7 +42,7 @@ namespace Faey.Uploads
         static void Restore(PlatformPlan plan)
         {
             var active = EditorUserBuildSettings.activeBuildTarget;
-            if (active == plan.original || !plan.targets.Contains(active) ||
+            if (!Q.restoreTarget || active == plan.original || !plan.targets.Contains(active) ||
                 EditorApplication.isPlayingOrWillChangePlaymode) return;
             SessionState.SetString(ReturnMessage,Message);
             try
@@ -177,12 +177,16 @@ namespace Faey.Uploads
         public static void Run(Row manual = null)
         {
             if (Busy || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
-            var issue = Targets.Issue(Q.platforms);
+            Q.InitializeTargets();
+            var selected = Q.platforms;
+            var issue = Targets.Issue(selected);
             if (issue != "") { Message = issue; return; }
             if (APIUser.CurrentUser == null || !VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _))
             { Message = T("login"); return; }
-            var rows = manual == null ? Q.rows.Where(r => r.included).ToArray() : new[] { manual };
-            if (rows.Length == 0) return;
+            var candidates = manual == null ? Q.rows.Where(r => r.included) : new[] { manual };
+            var rows = candidates.Where(r => (r.allowed & selected) != Platforms.None).ToArray();
+            if (rows.Length == 0) { Message = T("platform.noMatch"); return; }
+            Q.platforms = selected;
             var plan = new PlatformPlan
             {
                 owner = APIUser.CurrentUser.id, original = EditorUserBuildSettings.activeBuildTarget,
@@ -247,6 +251,7 @@ namespace Faey.Uploads
                 finally { current = null; Active = null; }
             }
             if (stop || review.Count == 0) return false;
+            plan.targets = plan.targets.Where(t => plan.items.Any(item => item.Includes(t))).ToArray();
             return await Review.Ask(review,plan.targets) && !stop;
         }
 
@@ -272,8 +277,6 @@ namespace Faey.Uploads
                 {
                     foreach (var item in plan.items)
                         rows.Single(row => row.key == item.key).completed = Platforms.None;
-                    // Pin the reviewed selection during reloads even when using the initial default.
-                    Q.platforms = plan.targets.Aggregate(Platforms.None,(mask,target) => mask | Targets.Flag(target));
                 }
                 if (first && plan.Target != EditorUserBuildSettings.activeBuildTarget)
                 {
@@ -283,7 +286,7 @@ namespace Faey.Uploads
                 if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                     throw new Exception(T("owner"));
                 int index = 0;
-                foreach (var item in plan.items.ToArray())
+                foreach (var item in plan.items.Where(i => i.Includes(plan.Target)).ToArray())
                 {
                     if (stop) break;
                     var row = rows.Single(r => r.key == item.key);
@@ -296,7 +299,7 @@ namespace Faey.Uploads
                         await UploadRow(plan,item,row,cts.Token);
                         row.completed |= Targets.Flag(plan.Target);
                         row.included = false;
-                        row.status = plan.Last ? "success" : "ready";
+                        row.status = plan.LastFor(item) ? "success" : "ready";
                         row.error = "";
                     }
                     catch (SellerException e)
@@ -325,11 +328,12 @@ namespace Faey.Uploads
                     }
                     await Task.Yield();
                 }
-                if (!stop && !plan.Last && plan.items.Count > 0)
+                int next = plan.NextIndex();
+                if (!stop && next >= 0)
                 {
                     if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                         throw new Exception(T("platform.interrupted"));
-                    plan.index++;
+                    plan.index = next;
                     Switch(plan);
                     return;
                 }
@@ -356,7 +360,9 @@ namespace Faey.Uploads
         static async Task UploadRow(PlatformPlan plan,PlatformPlan.Item item,Row row,CancellationToken token)
         {
             string id = item.destination;
-            string overrideId = plan.manual || plan.index > 0 ? id : null;
+            bool followUp = !plan.FirstFor(item);
+            bool last = plan.LastFor(item);
+            string overrideId = plan.manual || followUp ? id : null;
             for (int i = 0; i <= Q.retries; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -386,8 +392,8 @@ namespace Faey.Uploads
                         if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                             throw new OperationCanceledException();
                         return Upload(builder,target,data,thumbnail?.FileName,token);
-                    },plan.Last,plan.index > 0);
-                    item.Advance(row,plan.manual && plan.Last);
+                    },last,followUp);
+                    item.Advance(row,plan.manual && last);
                     return;
                 }
                 catch (Exception ex)

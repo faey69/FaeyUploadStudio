@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
@@ -10,7 +11,7 @@ namespace Faey.Uploads
     internal sealed class Review : EditorWindow
     {
         TaskCompletionSource<bool> answer;
-        List<(string source,string destination)> avatars;
+        List<(string source,string destination,string targets)> avatars;
         string platforms;
         bool creating, warningHidden, promptHidden;
         Vector2 scroll;
@@ -28,7 +29,8 @@ namespace Faey.Uploads
                 var data = pair.Value;
                 bool fresh = string.IsNullOrEmpty(data.ID);
                 window.creating |= fresh;
-                window.avatars.Add((pair.Key.source.name,fresh ? null : data.Name + "\n" + data.ID));
+                window.avatars.Add((pair.Key.source.name,fresh ? null : data.Name + "\n" + data.ID,
+                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0))));
             }
             window.ShowUtility();
             return window.answer.Task;
@@ -44,7 +46,7 @@ namespace Faey.Uploads
             if (creating && !warningHidden) warningHidden = Notice.Draw(T("warning"),MessageType.Warning);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             foreach (var item in avatars)
-                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")),EditorStyles.helpBox);
+                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) + "\n" + item.targets,EditorStyles.helpBox);
             EditorGUILayout.EndScrollView();
             if (!promptHidden) promptHidden = Notice.Draw(T("sdkPrompt"),MessageType.Info);
             if (EditorGUILayout.LinkButton(T("terms"))) Application.OpenURL("https://hello.vrchat.com/legal");
