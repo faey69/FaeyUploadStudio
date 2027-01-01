@@ -11,6 +11,8 @@ using A = UnityEditor.AssetDatabase;
 
 namespace Faey.Uploads
 {
+    internal enum ErrorAction { Continue, Pause, Stop }
+
     [Serializable]
     internal class Row
     {
@@ -86,6 +88,8 @@ namespace Faey.Uploads
         public Color? SolidBackground => SceneBackground ? null : background;
         const int DefaultDelay = 5, DefaultRetries = 3;
         public int delay = DefaultDelay, retries = DefaultRetries;
+        public ErrorAction onError = ErrorAction.Continue;
+        public bool freeMemory = true;
         public List<Row> rows = new();
         public void Store() => Save(true);
 
@@ -94,6 +98,8 @@ namespace Faey.Uploads
             platforms = Targets.Flag(EditorUserBuildSettings.activeBuildTarget);
             delay = DefaultDelay;
             retries = DefaultRetries;
+            onError = ErrorAction.Continue;
+            freeMemory = true;
             background = PreviousDefault;
             SceneBackground = true;
             hide = false;

@@ -114,6 +114,27 @@ namespace Faey.Uploads
         }
         public static double Until, Started;
         public static double Now => EditorApplication.timeSinceStartup;
+        static TaskCompletionSource<bool> pause;
+        public static Row PausedRow { get; private set; }
+
+        // The failed item has already been removed from every remaining pass.
+        internal static Task<bool> AfterFailure(Row row,ErrorAction action,bool moreWork)
+        {
+            if (!moreWork || action == ErrorAction.Continue) return Task.FromResult(true);
+            if (action != ErrorAction.Pause) return Task.FromResult(false);
+            PausedRow = row;
+            pause = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            return pause.Task;
+        }
+
+        public static void Resume(bool proceed)
+        {
+            var pending = pause;
+            pause = null;
+            PausedRow = null;
+            pending?.TrySetResult(proceed);
+        }
+
         public static void Skip(bool all)
         {
             if (all && Switching)
@@ -122,6 +143,7 @@ namespace Faey.Uploads
                 Message = T("platform.interrupted");
             }
             stop |= all;
+            if (all) Resume(false);
             current?.Cancel();
             Until = 0;
         }
@@ -286,7 +308,8 @@ namespace Faey.Uploads
                 if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                     throw new Exception(T("owner"));
                 int index = 0;
-                foreach (var item in plan.items.Where(i => i.Includes(plan.Target)).ToArray())
+                var pass = plan.items.Where(i => i.Includes(plan.Target)).ToArray();
+                foreach (var item in pass)
                 {
                     if (stop) break;
                     var row = rows.Single(r => r.key == item.key);
@@ -321,7 +344,11 @@ namespace Faey.Uploads
                         Until = 0;
                         Q.Store();
                     }
-                    if (index % 5 == 0)
+                    bool moreWork = index < pass.Length || plan.NextIndex() >= 0;
+                    if (!stop && row.status == "failed" && !await AfterFailure(row,Q.onError,moreWork))
+                        stop = true;
+                    if (stop) break;
+                    if (Q.freeMemory && moreWork && row.status != "skipped")
                     {
                         EditorUtility.UnloadUnusedAssetsImmediate();
                         GC.Collect();

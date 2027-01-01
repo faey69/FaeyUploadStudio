@@ -67,6 +67,10 @@ Faey Upload Studio は VRChat 非公式のツールです。衣装やアクセ�
 
 **Deactivate scene avatars after successful upload** turns off the scene avatar's root GameObject, like clearing the active checkbox in the Inspector. The Hierarchy eye icon and prefab assets stay unchanged.
 
+**On Upload Error** controls what happens after a build or upload fails and any eligible retries finish. **Continue** (default) moves on. **Pause** waits for **Resume** or **Stop** when work remains. You can copy the failure log while paused. Resuming moves to the next upload and leaves the failed avatar out of later platform passes. **Stop** ends the rest of the batch. Precheck results, Marketplace exclusions and intentional skips do not trigger a pause.
+
+**Free memory between uploads** is on by default. Unity unloads unused assets and runs garbage collection between avatar tasks. Turn it off to avoid cleanup delays. **Reset** restores both defaults.
+
 **Retry Failed Uploads** sets the number of additional attempts for existing avatars. Zero turns off retries. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is kept in Unity’s session state until the Editor closes. Only counts and elapsed time are sent. The queue, manual IDs, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
 
 Upload Studio supports English and Japanese only. The language menu uses the shared Faey Studio preference. **Auto / 自動** selects Japanese on Japanese systems and English elsewhere. SDK agreement text and raw diagnostics use the SDK's original wording.
@@ -79,6 +83,15 @@ With Android support installed, run QueueChecks.Android using -buildTarget Andro
 
 Run the separate graphics check with -batchmode -quit -executeMethod Faey.Uploads.QueueChecks.Capture on a machine with a graphics device. Omit -nographics for this check.
 
+## Acknowledgements
+
+Faey Upload Studio is independently developed by Faey. Two open-source projects informed its design.
+
+- [VRChat Batch Uploader](https://github.com/steinlogic/vrc-batch-uploader) by steinlogic (v1.6.0) inspired the batch upload and queue management workflow.
+- [Continuous Avatar Uploader](https://github.com/anatawa12/ContinuousAvatarUploader) by anatawa12 inspired platform selection, batch settings and error handling.
+
+Both projects use the MIT License. Their copyright and license notices are included in [ThirdPartyNotices.txt](com.faey.uploadstudio/ThirdPartyNotices.txt) inside the Unity package.
+
 ## License
 
-[MIT](LICENSE) © 2027 Faey. Based on the workflow of [VRChat Batch Uploader](https://github.com/steinlogic/vrc-batch-uploader) by steinlogic, reviewed at v1.6.0. See the [upstream MIT notice](com.faey.uploadstudio/ThirdPartyNotices.txt). VRChat SDK is a separate dependency.
+[MIT](LICENSE) © 2027 Faey. The VRChat SDK is a separate dependency.

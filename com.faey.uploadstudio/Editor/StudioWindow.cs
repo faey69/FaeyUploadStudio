@@ -189,6 +189,8 @@ namespace Faey.Uploads
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
             Q.delay = EditorGUILayout.IntSlider(T("delay"),Q.delay,0,300);
+            Q.onError = (ErrorAction)EditorGUILayout.Popup(new GUIContent(T("onError"),T("onError.tooltip")),
+                (int)Q.onError,new[] { new GUIContent(T("continue")),new GUIContent(T("pause")),new GUIContent(T("stop")) });
             Q.retries = EditorGUILayout.IntSlider(new GUIContent(T("retries"),T("retries.tooltip")),Q.retries,0,3);
             bool scene = EditorGUILayout.ToggleLeft(T("capture.scene"),Q.SceneBackground);
             if (scene != Q.SceneBackground)
@@ -207,6 +209,7 @@ namespace Faey.Uploads
             }
             Q.restoreTarget = EditorGUILayout.ToggleLeft(new GUIContent(T("platform.return"),T("platform.return.tooltip")),Q.restoreTarget);
             Q.hide = EditorGUILayout.ToggleLeft(T("hide"),Q.hide);
+            Q.freeMemory = EditorGUILayout.ToggleLeft(new GUIContent(T("memory"),T("memory.tooltip")),Q.freeMemory);
             Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
             GUILayout.Label(T("hook"),EditorStyles.wordWrappedLabel);
             Batch.Hook = EditorGUILayout.PasswordField(Batch.Hook).Trim();
@@ -419,6 +422,17 @@ namespace Faey.Uploads
                 if (GUILayout.Button(T("start",count),GUILayout.Height(30)) &&
                     (!fresh || EditorUtility.DisplayDialog("Faey Upload Studio",T("warning"),T("continue"),T("cancel"))))
                     StartBatch(null);
+                return;
+            }
+            var failed = Batch.PausedRow;
+            if (failed != null)
+            {
+                GUILayout.Label(T("paused",failed.label,Targets.Name(EditorUserBuildSettings.activeBuildTarget)),
+                    EditorStyles.wordWrappedLabel);
+                using var controls = new EditorGUILayout.HorizontalScope();
+                if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = failed.error;
+                if (GUILayout.Button(T("resume"))) Batch.Resume(true);
+                if (GUILayout.Button(T("stop"))) Batch.Skip(true);
                 return;
             }
             GUILayout.Label(Targets.Name(EditorUserBuildSettings.activeBuildTarget) +
