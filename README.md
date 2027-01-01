@@ -16,7 +16,7 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 
 1. Select a single folder under Assets and click **Refresh**. Only direct child .prefab files with an avatar descriptor on the root qualify. New entries append in asset-path order. Refresh preserves existing order, checkboxes, results and unavailable entries. A removed prefab can return on the next refresh.
 2. You can also drop avatar roots from saved scenes or prefab assets into the blue box. **Scan Scenes** includes inactive objects. Save new scene objects first. **Sort by Hierarchy** places scene avatars first in Hierarchy order. Prefabs keep their relative order. The button is disabled for a prefab-only queue.
-3. Check the avatars to upload. Each row header has **Locate** to select the object, **↑** and **↓** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to use **Detach ID**. This changes the source, including a prefab asset if selected. Record the old ID first.
+3. Check the avatars to upload. Each row header has **Locate** to select the object, **▲** and **▼** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to use **Detach ID**. This changes the source, including a prefab asset if selected. Record the old ID first.
 4. An avatar without a Blueprint ID becomes a new private avatar named after the object. Review the warning in the window and again when starting the batch.
 
 **Fetch Details** refreshes the online name and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
@@ -35,9 +35,11 @@ The camera frames visible meshes and accessories on an isolated copy, even for a
 
 ## Upload
 
-**Build & Upload** prepares the selected rows for the current build target. Check the eligible avatars, destination IDs, product reminders and the installed SDK's rights agreement. **Agree to All & Upload** authorizes only this reviewed batch. Cancel to leave without uploading. The SDK records agreement per ID. New avatars get an ID when their turn begins. The tool uses the SDK's internal Agree method for this step and stops the affected item if the method is unavailable. SDK changes may require a package update. Resolve any additional SDK prompts yourself.
+**Build & Upload** prepares the selected rows for the current build target. Review the eligible avatars, destination IDs and product reminders. **Continue** starts the queue. **Cancel** leaves without uploading.
 
-Successful items become unchecked. **Skip** requests cancellation of the current item. **Stop** also prevents the next one from starting. Some SDK operations must finish before cancellation takes effect. **Start Now** ends the delay. Existing avatar updates can retry up to three times. First uploads never retry automatically because a record may already exist. Check VRChat before retrying any interrupted operation. A reserved ID alone does not confirm success.
+Both new avatars and updates use the VRChat SDK’s public `BuildAndUpload` method. Keep the SDK Builder visible and respond to any ownership or other prompts there or in Unity. The queue may pause for each avatar. Continuing the review does not grant consent. The SDK assigns new IDs and may clear them after a failed build or declined agreement.
+
+Successful items become unchecked. **Skip** requests cancellation of the current item. **Stop** also prevents the next one from starting. Some SDK operations must finish before cancellation takes effect. **Start Now** ends the delay. Existing avatar updates can retry up to three times. Ownership refusals and unconfirmed SDK success notifications do not trigger automatic retries. First uploads never retry automatically because a record may already exist. Check VRChat before retrying any interrupted operation. A reserved ID alone does not confirm success.
 
 ### Update a different existing avatar
 

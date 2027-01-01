@@ -62,8 +62,7 @@
     {"key":"upload.confirm","value":"Review {0} avatars for {1}. Existing IDs update online avatars."},
     {"key":"upload.new","value":"New private avatar"},
     {"key":"upload.warning","value":"Avatars without a Blueprint ID will upload as new private avatars. A full-body thumbnail is generated unless you select a PNG or JPEG."},
-    {"key":"upload.agree","value":"Agree to All & Upload"},
-    {"key":"upload.consent","value":"Could not record the SDK agreement. Upload stopped."},
+    {"key":"upload.sdkPrompt","value":"Keep the VRChat SDK Builder open. The SDK may ask you to confirm ownership for each avatar."},
     {"key":"upload.badId","value":"Enter a valid avtr_ Blueprint ID."},
     {"key":"upload.useList","value":"Use the new avatar list to update an existing ID."},
     {"key":"upload.results","value":"Avatars started without IDs ({0})"},
@@ -81,7 +80,6 @@
     {"key":"upload.capture.preview","value":"Preview Thumbnail"},
     {"key":"upload.capture.close","value":"Close Preview"},
     {"key":"upload.message.close.tooltip","value":"Close message"},
-    {"key":"upload.agreement.show","value":"Show Agreement"},
     {"key":"upload.capture.graphics","value":"Automatic capture needs a graphics device. Select a PNG or JPEG instead."},
     {"key":"upload.capture.empty","value":"No visible avatar mesh found. Check the avatar or select a PNG or JPEG."}
   ]
