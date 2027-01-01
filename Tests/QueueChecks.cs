@@ -106,12 +106,25 @@ namespace Faey.Uploads
             Check(!q.Duplicate(q.rows[1]), "Detach prefab");
             Check(Batch.Retry(3,3,"avtr_test",new Exception()) && !Batch.Retry(4,9,"avtr_test",new Exception()) &&
                 !Batch.Retry(1,3,"",new Exception()) && !Batch.Retry(1,3,"avtr_test",new OperationCanceledException()),"Retry limits");
-            var agreement = typeof(VRC.SDKBase.VRCCopyrightAgreement).GetMethod("Agree",
-                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
-            Check(agreement?.ReturnType == typeof(Task<bool>) && agreement.GetParameters().Single().ParameterType == typeof(string),
-                "SDK consent signature");
+            Check(!Batch.Retry(1,3,"avtr_test",new VRC.SDKBase.Editor.OwnershipException("Declined")) &&
+                !Batch.Retry(1,3,"avtr_test",new Batch.UnconfirmedUploadException()),"No retry after refusal or uncertain upload");
             var prefab = q.rows[2];
             var data = new VRCAvatar { ID = "avtr_12345678-1234-1234-1234-123456789012" };
+            Check(Batch.Confirmed(null,data.ID,data.ID) && Batch.Confirmed(data.ID,data.ID,data.ID) &&
+                !Batch.Confirmed(null,null,null) && !Batch.Confirmed("",data.ID,null) &&
+                !Batch.Confirmed(null,data.ID,"other") && !Batch.Confirmed(data.ID,"other","other"),
+                "SDK success must match the assigned and requested IDs");
+            GameObject created = null;
+            Batch.Publish(prefab,new VRCAvatar(),false,g =>
+            {
+                created = g;
+                var pipeline = g.GetComponent<PipelineManager>();
+                Check(string.IsNullOrEmpty(pipeline.blueprintId),"SDK starts with an unassigned avatar");
+                pipeline.blueprintId = data.ID;
+                return Task.CompletedTask;
+            }).GetAwaiter().GetResult();
+            Check(!created && prefab.Blueprint == "" && prefab.createdId == data.ID && prefab.needsId,
+                "Capture SDK ID before disposing the temporary instance");
             prefab.manualId = data.ID;
             Check(Batch.Check(prefab,"wrong") != "" && Batch.Check(prefab,data.ID) == "", "Manual ID");
             GameObject temp = null;
@@ -135,7 +148,21 @@ namespace Faey.Uploads
             Batch.SetId(prefab.source,"");
             var sceneRow = q.rows[1];
             Batch.SetId(b,"");
-            Batch.Publish(sceneRow,new VRCAvatar(),false,g => Task.CompletedTask).GetAwaiter().GetResult();
+            try
+            {
+                Batch.Publish(sceneRow,new VRCAvatar(),false,g =>
+                {
+                    var pipeline = g.GetComponent<PipelineManager>();
+                    pipeline.blueprintId = data.ID;
+                    pipeline.blueprintId = "";
+                    throw new VRC.SDKBase.Editor.OwnershipException("Declined");
+                }).GetAwaiter().GetResult();
+                Check(false,"Expected SDK refusal");
+            }
+            catch (VRC.SDKBase.Editor.OwnershipException)
+            {
+                Check(string.IsNullOrEmpty(sceneRow.createdId),"Discard an ID cleared by the SDK");
+            }
             Check(!b.activeSelf && sceneRow.needsId && !sceneRow.included, "New avatar history");
             Batch.Publish(sceneRow,data,true,Fake).GetAwaiter().GetResult();
             Check(!b.activeSelf && sceneRow.Blueprint == data.ID,"Manual scene upload");

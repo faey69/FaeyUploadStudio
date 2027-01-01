@@ -62,8 +62,7 @@
     {"key":"upload.confirm","value":"{1} 向けの {0} 件を確認してください。既存 ID はオンラインのアバターを更新します。"},
     {"key":"upload.new","value":"新規非公開アバター"},
     {"key":"upload.warning","value":"Blueprint ID がないアバターは新規の非公開アバターとしてアップロードされます。PNG または JPEG を指定しない場合は全身のサムネイルを自動生成します。"},
-    {"key":"upload.agree","value":"すべてに同意してアップロード"},
-    {"key":"upload.consent","value":"SDK の同意を記録できないため停止しました。"},
+    {"key":"upload.sdkPrompt","value":"VRChat SDK の Builder を開いたままにしてください。アバターごとに SDK が権利の確認を求める場合があります。"},
     {"key":"upload.badId","value":"有効な avtr_ 形式の ID を入力してください。"},
     {"key":"upload.useList","value":"新規アバター一覧から既存 ID を更新してください。"},
     {"key":"upload.results","value":"ID なしで開始したアバター（{0}）"},
@@ -81,7 +80,6 @@
     {"key":"upload.capture.preview","value":"サムネイルをプレビュー"},
     {"key":"upload.capture.close","value":"プレビューを閉じる"},
     {"key":"upload.message.close.tooltip","value":"メッセージを閉じる"},
-    {"key":"upload.agreement.show","value":"同意事項を表示"},
     {"key":"upload.capture.graphics","value":"自動撮影にはグラフィックスデバイスが必要です。PNG または JPEG を指定してください。"},
     {"key":"upload.capture.empty","value":"表示できるメッシュがありません。アバターを確認するか、PNG または JPEG を指定してください。"}
   ]

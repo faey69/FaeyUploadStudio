@@ -86,7 +86,7 @@ namespace Faey.Uploads
 
         internal static bool Retry(int attempt, int retries, string id, Exception error) =>
             attempt <= Mathf.Clamp(retries,0,3) && !string.IsNullOrEmpty(id) &&
-            !(error is OwnershipException or LocalSaveException or OperationCanceledException);
+            !(error is OwnershipException or UnconfirmedUploadException or LocalSaveException or OperationCanceledException);
 
         public static async void Run(Row manual = null)
         {
@@ -151,18 +151,6 @@ namespace Faey.Uploads
                 if (stop || plans.Count == 0) { Message = T("summary",0,rows.Count(r => r.status == "failed"),
                     rows.Count(r => r.status != "failed"),(int)(Now-start)); return; }
                 if (!await Review.Ask(plans) || stop) return;
-                foreach (var pair in plans.ToArray())
-                {
-                    if (stop || owner != APIUser.CurrentUser?.id || platform != EditorUserBuildSettings.activeBuildTarget) return;
-                    var id = pair.Value.ID;
-                    if (string.IsNullOrEmpty(id)) continue;
-                    try { await Review.Record(id); }
-                    catch (Exception e)
-                    {
-                        Fail(pair.Key,e.ToString());
-                        plans.Remove(pair.Key);
-                    }
-                }
                 int index = 0;
                 foreach (var r in rows.Where(plans.ContainsKey))
                 {
@@ -190,9 +178,8 @@ namespace Faey.Uploads
                             {
                                 using var thumbnail = string.IsNullOrEmpty(data.ID) ? new AvatarThumbnail(r,Q.SolidBackground) : null;
                                 cts.Token.ThrowIfCancellationRequested();
-                                await Publish(r,data,overrideId != null,target => thumbnail != null
-                                    ? Create(builder,target,r,data,thumbnail.FileName,cts.Token)
-                                    : Update(builder,target,data,cts.Token));
+                                await Publish(r,data,overrideId != null,target =>
+                                    Upload(builder,target,data,thumbnail?.FileName,cts.Token));
                                 r.status = "success";
                                 r.included = false;
                                 r.error = "";
@@ -265,7 +252,14 @@ namespace Faey.Uploads
                     r.needsId = true;
                     r.included = false;
                     Q.Store();
-                    await upload(target);
+                    // The SDK assigns the ID and may clear it again after cancellation.
+                    // Read the final value before a temporary prefab instance is destroyed.
+                    try { await upload(target); }
+                    finally
+                    {
+                        if (target && target.TryGetComponent<PipelineManager>(out var pipeline))
+                            r.createdId = pipeline.blueprintId;
+                    }
                 }
                 else
                 {
@@ -288,15 +282,23 @@ namespace Faey.Uploads
             }
         }
 
-        static async Task Update(IVRCSdkAvatarBuilderApi builder, GameObject target, VRCAvatar data, CancellationToken token)
+        internal static bool Confirmed(string requested, string assigned, string reported) =>
+            !string.IsNullOrWhiteSpace(reported) && reported == assigned &&
+            (string.IsNullOrEmpty(requested) || reported == requested);
+
+        static async Task Upload(IVRCSdkAvatarBuilderApi builder, GameObject target, VRCAvatar data,
+            string thumbnailPath, CancellationToken token)
         {
+            var pipeline = target.GetComponent<PipelineManager>();
+            if ((pipeline.blueprintId ?? "") != (data.ID ?? "")) throw new Exception(T("owner"));
             string confirmed = null;
             void Success(object sender,string id) => confirmed = id;
             builder.OnSdkUploadSuccess += Success;
             try
             {
-                await builder.BuildAndUpload(target,data,null,token);
-                if (confirmed != data.ID) throw new Exception(T("unconfirmed"));
+                await builder.BuildAndUpload(target,data,thumbnailPath,token);
+                if (!pipeline || !Confirmed(data.ID,pipeline.blueprintId,confirmed))
+                    throw new UnconfirmedUploadException();
             }
             finally { builder.OnSdkUploadSuccess -= Success; }
         }
@@ -306,32 +308,9 @@ namespace Faey.Uploads
             public LocalSaveException(string message, Exception inner) : base(message,inner) { }
         }
 
-        // The SDK allocates IDs inside BuildAndUpload. Reserve explicitly so the user's
-        // batch agreement can be recorded against the real ID before starting the build.
-        static async Task Create(IVRCSdkAvatarBuilderApi builder, GameObject target, Row r,
-            VRCAvatar draft, string path, CancellationToken token)
+        internal sealed class UnconfirmedUploadException : Exception
         {
-            var owner = APIUser.CurrentUser;
-            if (owner == null || !owner.canPublishAvatars) throw new Exception(T("login"));
-            var data = await VRCApi.CreateAvatarRecord(draft,null,token);
-            if (string.IsNullOrEmpty(data.ID)) throw new Exception(T("unconfirmed"));
-            r.createdId = data.ID;
-            Q.Store();
-            data = await VRCApi.GetAvatar(r.createdId,true,token);
-            if (data.ID != r.createdId || data.AuthorId != owner.id || !data.PendingUpload ||
-                data.ReleaseStatus != "private" || APIUser.CurrentUser?.id != owner.id) throw new Exception(T("unconfirmed"));
-            token.ThrowIfCancellationRequested();
-            await Review.Record(data.ID);
-            token.ThrowIfCancellationRequested();
-            if (!target || !string.IsNullOrEmpty(target.GetComponent<PipelineManager>().blueprintId))
-                throw new Exception(T("owner"));
-            SetId(target,data.ID);
-            string bundle = await builder.Build(target);
-            token.ThrowIfCancellationRequested();
-            if (!System.IO.File.Exists(bundle) || APIUser.CurrentUser?.id != owner.id ||
-                target.GetComponent<PipelineManager>().blueprintId != data.ID) throw new Exception(T("owner"));
-            var uploaded = await VRCApi.CreateNewAvatar(data.ID,data,bundle,path,null,token);
-            if (uploaded.PendingUpload || uploaded.ID != data.ID) throw new Exception(T("unconfirmed"));
+            public UnconfirmedUploadException() : base(T("unconfirmed")) { }
         }
 
         [Serializable] class Payload { public string text, content; }
