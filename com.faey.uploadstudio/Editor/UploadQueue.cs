@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using VRC.Core;
+using VRC.SDK3.Avatars.Components;
+using A = UnityEditor.AssetDatabase;
+
+namespace Faey.Uploads
+{
+    [Serializable]
+    internal class Row
+    {
+        public bool needsId, writeBack;
+        public string manualId, createdId;
+        public string key, label, image, error, remote, remoteId;
+        public bool included = true;
+        public double seconds;
+        public int attempt;
+        public string status = "ready";
+        [NonSerialized] public GameObject source, problem;
+        [NonSerialized] public Texture2D preview;
+
+        public GameObject Resolve()
+        {
+            if (!source && GlobalObjectId.TryParse(key, out var id))
+                source = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) as GameObject;
+            return source;
+        }
+
+        public string Blueprint => source && source.TryGetComponent<PipelineManager>(out var pm)
+            ? pm.blueprintId?.Trim() ?? "" : "";
+
+        public void DisposePreview()
+        {
+            if (preview) UnityEngine.Object.DestroyImmediate(preview);
+            preview = null;
+        }
+    }
+
+    [FilePath("UserSettings/FaeyUploadStudio.asset", FilePathAttribute.Location.ProjectFolder)]
+    internal class UploadQueue : ScriptableSingleton<UploadQueue>
+    {
+        public string folder, language;
+        public bool hide, beep = true;
+        public int delay = 5, retries = 3;
+        public List<Row> rows = new();
+        public void Store() => Save(true);
+
+        public static bool Valid(GameObject g)
+        {
+            if (!g || !g.GetComponent<VRCAvatarDescriptor>()) return false;
+            if (EditorUtility.IsPersistent(g))
+            {
+                var path = A.GetAssetPath(g);
+                return path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) && A.IsMainAsset(g);
+            }
+            return g.scene.isLoaded && !EditorSceneManager.IsPreviewScene(g.scene)
+                && !string.IsNullOrEmpty(g.scene.path);
+        }
+
+        public int Append(IEnumerable<GameObject> objects)
+        {
+            var keys = new HashSet<string>(rows.Select(r => r.key));
+            int before = rows.Count;
+            foreach (var g in objects.Where(Valid))
+            {
+                var id = GlobalObjectId.GetGlobalObjectIdSlow(g);
+                if (id.targetObjectId == 0 || !keys.Add(id.ToString())) continue;
+                rows.Add(new Row { key = id.ToString(), source = g, label = g.name });
+            }
+            Store();
+            return rows.Count - before;
+        }
+
+        public string Path => A.GUIDToAssetPath(folder ?? "");
+        public static bool Folder(string p) => (p == "Assets" || p.StartsWith("Assets/")) && A.IsValidFolder(p);
+
+        public int Refresh()
+        {
+            var root = Path;
+            if (!Folder(root)) return 0;
+            return Append(A.FindAssets("t:Prefab", new[] { root }).Select(A.GUIDToAssetPath)
+                .Where(p => p.StartsWith(root + "/", StringComparison.Ordinal) &&
+                    p.LastIndexOf('/') == root.Length)
+                .OrderBy(p => p, StringComparer.Ordinal).Select(A.LoadAssetAtPath<GameObject>));
+        }
+
+        public static IEnumerable<GameObject> SceneAvatars()
+        {
+            for (int i = 0; i < SceneManager.sceneCount; i++)
+            {
+                var scene = SceneManager.GetSceneAt(i);
+                if (!scene.isLoaded || EditorSceneManager.IsPreviewScene(scene)) continue;
+                foreach (var root in scene.GetRootGameObjects())
+                    foreach (var avatar in root.GetComponentsInChildren<VRCAvatarDescriptor>(true))
+                        yield return avatar.gameObject;
+            }
+        }
+
+        public void Sort()
+        {
+            var order = SceneAvatars().Select((g,i) => (g,i)).ToDictionary(x => x.g,x => x.i);
+            rows = rows.OrderBy(r => r.Resolve() && order.TryGetValue(r.source, out int i) ? i : int.MaxValue).ToList();
+            Store();
+        }
+
+        public bool Duplicate(Row r) => r.Blueprint.Length > 0 &&
+            rows.Any(other => other != r && other.Blueprint == r.Blueprint);
+
+        public static GameObject Missing(GameObject g) => g.GetComponentsInChildren<Transform>(true)
+            .Select(t => t.gameObject).FirstOrDefault(o => GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(o) > 0);
+    }
+}
