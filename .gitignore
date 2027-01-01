@@ -1,0 +1,8 @@
+Reports/
+Releases/
+Library/
+UserSettings/
+*.zip
+*.unitypackage
+*.csproj
+*.sln
