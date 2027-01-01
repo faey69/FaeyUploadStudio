@@ -249,7 +249,7 @@ namespace Faey.Uploads
                 if (!stack) GUILayout.Label(summary,EditorStyles.miniLabel,GUILayout.ExpandWidth(false));
                 using (new EditorGUI.DisabledScope(!r.source))
                 {
-                    if (GUILayout.Button(T("locate"),EditorStyles.miniButton,GUILayout.Width(54)))
+                    if (GUILayout.Button(T("locate"),GUILayout.Width(54)))
                     {
                         Selection.activeObject = r.problem ? r.problem : r.source;
                         EditorGUIUtility.PingObject(Selection.activeObject);
@@ -257,12 +257,12 @@ namespace Faey.Uploads
                 }
                 int i = Q.rows.IndexOf(r);
                 using (new EditorGUI.DisabledScope(i <= 0))
-                    if (GUILayout.Button(new GUIContent("↑",T("up.tooltip")),EditorStyles.miniButtonLeft,GUILayout.Width(24)))
+                    if (GUILayout.Button(new GUIContent("▲",T("up.tooltip")),GUILayout.Width(24)))
                         Q.Move(r,i-1);
                 using (new EditorGUI.DisabledScope(i >= Q.rows.Count-1))
-                    if (GUILayout.Button(new GUIContent("↓",T("down.tooltip")),EditorStyles.miniButtonRight,GUILayout.Width(24)))
+                    if (GUILayout.Button(new GUIContent("▼",T("down.tooltip")),GUILayout.Width(24)))
                         Q.Move(r,i+1);
-                if (GUILayout.Button(new GUIContent("×",T("remove")),EditorStyles.miniButton,GUILayout.Width(24)) &&
+                if (GUILayout.Button(new GUIContent("×",T("remove")),GUILayout.Width(24)) &&
                     (!r.needsId || EditorUtility.DisplayDialog(name,T("forget"),T("remove"),T("cancel"))))
                 {
                     if (portraitRow == r) ClearPortrait();
