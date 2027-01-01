@@ -19,6 +19,7 @@ namespace Faey.Uploads
         public string key, label, image, error, remote, remoteId;
         public bool included = true;
         public double seconds;
+        public Platforms completed;
         public int attempt;
         public string status = "ready";
         [NonSerialized] public bool expanded;
@@ -53,6 +54,12 @@ namespace Faey.Uploads
     internal class UploadQueue : ScriptableSingleton<UploadQueue>
     {
         public string folder;
+        [SerializeField] int selection = -1;
+        public Platforms platforms
+        {
+            get => selection < 0 ? Targets.Flag(EditorUserBuildSettings.activeBuildTarget) : (Platforms)selection;
+            set => selection = (int)value;
+        }
         public bool hide, beep = true;
         static readonly Color PreviousDefault = new Color(.35f,.43f,.56f,1f);
         public Color background = PreviousDefault;
@@ -72,6 +79,7 @@ namespace Faey.Uploads
 
         public void ResetSettings()
         {
+            platforms = Targets.Flag(EditorUserBuildSettings.activeBuildTarget);
             delay = DefaultDelay;
             retries = DefaultRetries;
             background = PreviousDefault;

@@ -122,6 +122,7 @@ namespace Faey.Uploads
                     using (new EditorGUI.DisabledScope(!Q.HasSceneAvatar))
                         if (GUILayout.Button(new GUIContent(T("sort"),T("sort.tooltip")))) Q.Sort();
                 }
+                PlatformControls();
                 settings = EditorGUILayout.Foldout(settings,T("settings"),true);
                 if (settings) Settings();
                 using (new EditorGUILayout.HorizontalScope())
@@ -150,6 +151,28 @@ namespace Faey.Uploads
             if (!string.IsNullOrEmpty(Batch.Message) && hiddenMessage != Batch.MessageRevision &&
                 Notice.Draw(Batch.Message,MessageType.Info)) hiddenMessage = Batch.MessageRevision;
             Footer();
+        }
+
+        void PlatformControls()
+        {
+            using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            GUILayout.Label(T("platform.title"),EditorStyles.boldLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                foreach (var target in Targets.Order)
+                {
+                    var flag = Targets.Flag(target);
+                    bool selected = (Q.platforms & flag) != 0;
+                    bool installed = Targets.Installed(target);
+                    string hint = installed ? T("platform.tooltip") : T("platform.missing",Targets.Name(target));
+                    using var disabled = new EditorGUI.DisabledScope(!installed && !selected);
+                    bool next = EditorGUILayout.ToggleLeft(new GUIContent(Targets.Name(target),hint),selected,
+                        GUILayout.Width(target == BuildTarget.Android ? 142 : 58));
+                    if (next != selected) Q.platforms ^= flag;
+                }
+            }
+            string issue = Targets.Issue(Q.platforms);
+            if (issue != "") GUILayout.Label(issue,EditorStyles.wordWrappedMiniLabel);
         }
 
         void Settings()
@@ -232,7 +255,7 @@ namespace Faey.Uploads
             bool duplicate = Q.Duplicate(r);
             string warning = !r.source ? T("missing") : duplicate ? T("duplicate") :
                 id == "" && !r.needsId ? T("warning") : null;
-            double seconds = r.status == "running" ? Batch.Now - Batch.Started : r.seconds;
+            double seconds = r.status == "running" ? r.seconds + Batch.Now - Batch.Started : r.seconds;
             string summary = T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
                 (r.attempt > 0 ? "   ×" + r.attempt : "");
             bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 365 > position.width;
@@ -279,6 +302,8 @@ namespace Faey.Uploads
             if (!r.expanded) return;
             if (warning != null && r.hiddenWarning == null &&
                 Notice.Draw(warning,duplicate ? MessageType.Error : MessageType.Warning,true)) r.hiddenWarning = issue;
+            if (r.completed != Platforms.None)
+                GUILayout.Label(T("platform.done",Targets.Names(Targets.Selected(r.completed))),EditorStyles.wordWrappedMiniLabel);
             if (r.source && id.Length > 0)
             {
                 if (r.remoteId == id)
@@ -361,7 +386,7 @@ namespace Faey.Uploads
                 r.manualId = EditorGUILayout.TextField(r.manualId ?? "").Trim();
                 if (r.source && EditorUtility.IsPersistent(r.source))
                     r.writeBack = EditorGUILayout.ToggleLeft(T("write"),r.writeBack);
-                using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 ||
+                using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 || Targets.Issue(Q.platforms) != "" ||
                     EditorApplication.isPlayingOrWillChangePlaymode);
                 if (GUILayout.Button(T("upload")) && EditorUtility.DisplayDialog(r.label,
                     T("replace",r.manualId) + (r.writeBack ? "\n" + T("write") : ""),T("upload"),T("cancel")))
@@ -374,7 +399,7 @@ namespace Faey.Uploads
             int count = Q.rows.Count(r => r.included);
             if (!Batch.Busy)
             {
-                using var disabled = new EditorGUI.DisabledScope(count == 0 || EditorApplication.isPlayingOrWillChangePlaymode);
+                using var disabled = new EditorGUI.DisabledScope(count == 0 || Targets.Issue(Q.platforms) != "" || EditorApplication.isPlayingOrWillChangePlaymode);
                 var freshRows = Q.rows.Where(r => r.included && r.source && r.Blueprint == "" && !r.needsId);
                 bool fresh = freshRows.Any();
                 if (hiddenFresh != null && !freshRows.SequenceEqual(hiddenFresh)) hiddenFresh = null;
@@ -384,10 +409,13 @@ namespace Faey.Uploads
                     StartBatch(null);
                 return;
             }
-            if (Batch.Active != null) GUILayout.Label(Batch.Active.label + " · " + T(Batch.Active.status));
+            GUILayout.Label(Targets.Name(EditorUserBuildSettings.activeBuildTarget) +
+                (Batch.Active != null ? " · " + Batch.Active.label + " · " + T(Batch.Active.status) : ""),
+                EditorStyles.wordWrappedLabel);
             using var line = new EditorGUILayout.HorizontalScope();
             if (Batch.Until > Batch.Now && GUILayout.Button(T("now",(int)Math.Ceiling(Batch.Until-Batch.Now)))) Batch.Until = 0;
-            if (GUILayout.Button(T("skip"))) Batch.Skip(false);
+            using (new EditorGUI.DisabledScope(Batch.Active == null))
+                if (GUILayout.Button(T("skip"))) Batch.Skip(false);
             if (GUILayout.Button(T("stop"))) Batch.Skip(true);
         }
 

@@ -20,10 +20,91 @@ namespace Faey.Uploads
         static UploadQueue Q => UploadQueue.instance;
         static CancellationTokenSource current;
         static bool stop;
-        public static bool Busy { get; private set; }
+        const string Pending = "com.faey.uploadstudio.switch";
+        const string SessionHook = "com.faey.uploadstudio.webhook";
+        const string ReturnMessage = "com.faey.uploadstudio.return";
+        static bool running;
+        static bool Switching => SessionState.GetString(Pending,"").Length > 0;
+        public static bool Busy => running || Switching || SessionState.GetString(ReturnMessage,"").Length > 0;
+        public static string Hook
+        {
+            get => SessionState.GetString(SessionHook,"");
+            set => SessionState.SetString(SessionHook,value);
+        }
+
+        static bool ChangeTarget(BuildTarget target)
+        {
+            var group = BuildPipeline.GetBuildTargetGroup(target);
+            EditorUserBuildSettings.selectedBuildTargetGroup = group;
+            return EditorUserBuildSettings.SwitchActiveBuildTargetAsync(group,target);
+        }
+
+        static void Restore(PlatformPlan plan)
+        {
+            var active = EditorUserBuildSettings.activeBuildTarget;
+            if (active == plan.original || !plan.targets.Contains(active) ||
+                EditorApplication.isPlayingOrWillChangePlaymode) return;
+            SessionState.SetString(ReturnMessage,Message);
+            try
+            {
+                if (ChangeTarget(plan.original)) return;
+            }
+            catch { SessionState.EraseString(ReturnMessage); throw; }
+            SessionState.EraseString(ReturnMessage);
+            Message += " " + T("platform.restore",Targets.Name(plan.original));
+        }
+
+        static void Switch(PlatformPlan plan)
+        {
+            if (stop || plan.owner != APIUser.CurrentUser?.id || EditorApplication.isPlayingOrWillChangePlaymode ||
+                !Targets.Installed(plan.Target)) throw new Exception(T("platform.interrupted"));
+            Q.Store();
+            Message = T("platform.switch",Targets.Name(plan.Target));
+            SessionState.SetString(Pending,JsonUtility.ToJson(plan));
+            try
+            {
+                if (!ChangeTarget(plan.Target))
+                    throw new Exception(T("platform.interrupted"));
+            }
+            catch { SessionState.EraseString(Pending); throw; }
+        }
+
+        [InitializeOnLoadMethod]
+        static void OnReload()
+        {
+            var summary = SessionState.GetString(ReturnMessage,"");
+            if (summary.Length > 0)
+            {
+                SessionState.EraseString(ReturnMessage);
+                Message = summary;
+                EditorApplication.delayCall += () => ShowResults = Q.rows.Any(row => row.needsId);
+            }
+            if (!Switching) return;
+            double deadline = Now + 120;
+            EditorApplication.update += Resume;
+            void Resume()
+            {
+                if (!Switching) { EditorApplication.update -= Resume; return; }
+                if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+                bool ready = APIUser.CurrentUser != null &&
+                    VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _);
+                if (!ready && Now < deadline && !EditorApplication.isPlayingOrWillChangePlaymode)
+                {
+                    if (string.IsNullOrEmpty(Message)) Message = T("platform.wait");
+                    return;
+                }
+                EditorApplication.update -= Resume;
+                var json = SessionState.GetString(Pending,"");
+                SessionState.EraseString(Pending);
+                var plan = JsonUtility.FromJson<PlatformPlan>(json);
+                if (!ready || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
+                { Message = T("platform.interrupted"); return; }
+                Execute(plan,false);
+            }
+        }
+
         public static Row Active { get; private set; }
         public static bool ShowResults;
-        public static string Hook = "";
         static string message;
         public static int MessageRevision { get; private set; }
         public static string Message
@@ -35,6 +116,11 @@ namespace Faey.Uploads
         public static double Now => EditorApplication.timeSinceStartup;
         public static void Skip(bool all)
         {
+            if (all && Switching)
+            {
+                SessionState.EraseString(Pending);
+                Message = T("platform.interrupted");
+            }
             stop |= all;
             current?.Cancel();
             Until = 0;
@@ -86,120 +172,148 @@ namespace Faey.Uploads
 
         internal static bool Retry(int attempt, int retries, string id, Exception error) =>
             attempt <= Mathf.Clamp(retries,0,3) && !string.IsNullOrEmpty(id) &&
-            !(error is OwnershipException or UnconfirmedUploadException or LocalSaveException or OperationCanceledException);
+            !(error is OwnershipException or ValidationException or BuildBlockedException or UnconfirmedUploadException or LocalSaveException or OperationCanceledException);
 
-        public static async void Run(Row manual = null)
+        public static void Run(Row manual = null)
         {
-            if (Busy) return;
-            if (APIUser.CurrentUser == null || !VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
+            if (Busy || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            var issue = Targets.Issue(Q.platforms);
+            if (issue != "") { Message = issue; return; }
+            if (APIUser.CurrentUser == null || !VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _))
+            { Message = T("login"); return; }
+            var rows = manual == null ? Q.rows.Where(r => r.included).ToArray() : new[] { manual };
+            if (rows.Length == 0) return;
+            var plan = new PlatformPlan
             {
-                Message = T("login");
-                return;
+                owner = APIUser.CurrentUser.id, original = EditorUserBuildSettings.activeBuildTarget,
+                targets = Targets.Selected(Q.platforms), keys = rows.Select(r => r.key).ToArray(),
+                manual = manual != null, start = Now
+            };
+            Execute(plan,true);
+        }
+
+        internal sealed class SellerException : Exception
+        {
+            public SellerException() : base(T("sale")) { }
+        }
+
+        internal static void VerifyDestination(VRCAvatar data,string id,string owner)
+        {
+            if (data.ID != id || data.AuthorId != owner || data.PendingUpload)
+                throw new Exception(T("owner"));
+            if (data.Lock) throw new SellerException();
+        }
+
+        static async Task<VRCAvatar> Details(Row row,string id,string owner,CancellationToken token)
+        {
+            if (string.IsNullOrEmpty(id))
+                return new VRCAvatar { Name = row.source.name, Description = "", ReleaseStatus = "private", Tags = new() };
+            var data = await VRCApi.GetAvatar(id,true,token);
+            token.ThrowIfCancellationRequested();
+            VerifyDestination(data,id,owner);
+            row.remote = data.Name;
+            row.remoteId = id;
+            return data;
+        }
+
+        static async Task<bool> Prepare(PlatformPlan plan,Row[] rows)
+        {
+            var review = new Dictionary<Row,VRCAvatar>();
+            foreach (var row in rows)
+            {
+                if (stop) return false;
+                Active = row;
+                row.ShowNotices();
+                row.status = "review";
+                row.error = "";
+                row.seconds = row.attempt = 0;
+                using var cts = new CancellationTokenSource();
+                current = cts;
+                try
+                {
+                    var manualId = plan.manual ? (row.manualId ?? "").Trim() : null;
+                    var issue = Check(row,manualId);
+                    if (issue != "") { Fail(row,issue); continue; }
+                    var item = new PlatformPlan.Item(row,manualId ?? row.Blueprint);
+                    var data = await Details(row,item.destination,plan.owner,cts.Token);
+                    if (!item.Matches(row)) throw new Exception(T("owner"));
+                    plan.items.Add(item);
+                    review.Add(row,data);
+                    row.status = "ready";
+                }
+                catch (SellerException e) { row.status = "skipped"; row.error = e.Message; }
+                catch (OperationCanceledException) { row.status = "skipped"; }
+                catch (Exception e) { Fail(row,e.ToString()); }
+                finally { current = null; Active = null; }
             }
+            if (stop || review.Count == 0) return false;
+            return await Review.Ask(review,plan.targets) && !stop;
+        }
+
+        // Every pass uses the public single-target builder. Unity reloads scripts on a target change.
+        static async void Execute(PlatformPlan plan,bool first)
+        {
+            running = true;
             stop = false;
             Message = "";
-            double start = Now;
-            var rows = manual == null ? Q.rows.Where(r => r.included).ToArray() : new[] { manual };
-            var overrideId = manual == null ? null : (manual.manualId ?? "").Trim();
-            var originals = rows.ToDictionary(r => r,r => { r.Resolve(); return r.Blueprint; });
-            var platform = EditorUserBuildSettings.activeBuildTarget;
-            var plans = new Dictionary<Row,VRCAvatar>();
-            var owner = APIUser.CurrentUser.id;
-            Busy = true;
             try
             {
                 foreach (var r in Q.rows) r.Resolve();
-                foreach (var r in rows)
+                var rows = plan.keys.Select(key => Q.rows.Single(r => r.key == key)).ToArray();
+                if (first && !await Prepare(plan,rows))
                 {
-                    r.ShowNotices();
-                    r.status = "ready";
-                    r.error = "";
-                    r.seconds = r.attempt = 0;
+                    if (plan.items.Count == 0) Message = Summary(rows,plan.start);
+                    return;
                 }
-                foreach (var r in rows)
+                if (plan.owner != APIUser.CurrentUser?.id || EditorApplication.isPlayingOrWillChangePlaymode ||
+                    (first && plan.original != EditorUserBuildSettings.activeBuildTarget))
+                    throw new Exception(T("owner"));
+                if (first)
                 {
-                    if (stop) break;
-                    Active = r;
-                    r.status = "review";
-                    using var cts = new CancellationTokenSource();
-                    current = cts;
-                    try
-                    {
-                        var issue = Check(r,overrideId);
-                        if (issue != "") { Fail(r,issue); continue; }
-                        var id = overrideId ?? r.Blueprint;
-                        var data = new VRCAvatar { Name = r.source.name, Description = "", ReleaseStatus = "private", Tags = new() };
-                        if (id != "")
-                        {
-                            data = await VRCApi.GetAvatar(id,true,cts.Token);
-                            cts.Token.ThrowIfCancellationRequested();
-                            if (data.ID != id || data.AuthorId != owner || data.PendingUpload || originals[r] != r.Blueprint)
-                                throw new Exception(T("owner"));
-                            r.remote = data.Name;
-                            r.remoteId = id;
-                        }
-                        cts.Token.ThrowIfCancellationRequested();
-                        plans.Add(r,data);
-                        r.status = "ready";
-                    }
-                    catch (OperationCanceledException) { r.status = "skipped"; }
-                    catch (Exception e) { Fail(r,e.ToString()); }
-                    finally { current = null; }
+                    foreach (var item in plan.items)
+                        rows.Single(row => row.key == item.key).completed = Platforms.None;
+                    // Pin the reviewed selection during reloads even when using the initial default.
+                    Q.platforms = plan.targets.Aggregate(Platforms.None,(mask,target) => mask | Targets.Flag(target));
                 }
-
-                Active = null;
-                if (stop || plans.Count == 0) { Message = T("summary",0,rows.Count(r => r.status == "failed"),
-                    rows.Count(r => r.status != "failed"),(int)(Now-start)); return; }
-                if (!await Review.Ask(plans) || stop) return;
+                if (first && plan.Target != EditorUserBuildSettings.activeBuildTarget)
+                {
+                    Switch(plan);
+                    return;
+                }
+                if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
+                    throw new Exception(T("owner"));
                 int index = 0;
-                foreach (var r in rows.Where(plans.ContainsKey))
+                foreach (var item in plan.items.ToArray())
                 {
                     if (stop) break;
-                    Active = r;
+                    var row = rows.Single(r => r.key == item.key);
+                    Active = row;
                     using var cts = new CancellationTokenSource();
                     current = cts;
                     try
                     {
-                        if (index++ > 0) await Wait(Q.delay,cts.Token);
-                        var data = plans[r];
-                        string expected = originals[r];
-                        for (int i = 0; i <= Q.retries; i++)
-                        {
-                            cts.Token.ThrowIfCancellationRequested();
-                            var issue = Check(r,overrideId);
-                            if (issue != "" || r.Blueprint != expected || (overrideId ?? r.Blueprint) != (data.ID ?? "") || APIUser.CurrentUser?.id != owner ||
-                                platform != EditorUserBuildSettings.activeBuildTarget || EditorApplication.isPlayingOrWillChangePlaymode)
-                            { Fail(r,issue != "" ? issue : T("owner")); break; }
-                            r.attempt = i + 1;
-                            r.status = "running";
-                            Started = Now;
-                            Q.Store();
-                            try
-                            {
-                                using var thumbnail = string.IsNullOrEmpty(data.ID) ? new AvatarThumbnail(r,Q.SolidBackground) : null;
-                                cts.Token.ThrowIfCancellationRequested();
-                                await Publish(r,data,overrideId != null,target =>
-                                    Upload(builder,target,data,thumbnail?.FileName,cts.Token));
-                                r.status = "success";
-                                r.included = false;
-                                r.error = "";
-                                break;
-                            }
-                            catch (Exception ex) when (!(ex is OperationCanceledException))
-                            {
-                                if (cts.IsCancellationRequested) { r.status = "skipped"; break; }
-                                Fail(r,ex.ToString());
-                                // A failed create may already have reserved a remote record.
-                                if (!Retry(r.attempt,Q.retries,data.ID,ex)) break;
-                            }
-                            finally { r.seconds = Now - Started; }
-                            if (manual != null && !EditorUtility.IsPersistent(r.source)) expected = overrideId;
-                            await Wait(Math.Max(1,Q.delay),cts.Token);
-                        }
+                        if (index++ > 0 || plan.index > 0) await Wait(Q.delay,cts.Token);
+                        await UploadRow(plan,item,row,cts.Token);
+                        row.completed |= Targets.Flag(plan.Target);
+                        row.included = false;
+                        row.status = plan.Last ? "success" : "ready";
+                        row.error = "";
                     }
-                    catch (OperationCanceledException) { r.status = "skipped"; }
+                    catch (SellerException e)
+                    {
+                        row.status = "skipped";
+                        row.error = e.Message;
+                        plan.items.Remove(item);
+                    }
+                    catch (OperationCanceledException) { row.status = "skipped"; plan.items.Remove(item); }
+                    catch (Exception e)
+                    {
+                        Fail(row,Targets.Name(plan.Target) + " · " + e);
+                        plan.items.Remove(item);
+                    }
                     finally
                     {
+                        Active = null;
                         current = null;
                         Until = 0;
                         Q.Store();
@@ -211,19 +325,79 @@ namespace Faey.Uploads
                     }
                     await Task.Yield();
                 }
-                Message = T("summary",rows.Count(r => r.status == "success"),rows.Count(r => r.status == "failed"),
-                    rows.Count(r => r.status == "skipped" || r.status == "ready"),(int)(Now-start));
+                if (!stop && !plan.Last && plan.items.Count > 0)
+                {
+                    if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
+                        throw new Exception(T("platform.interrupted"));
+                    plan.index++;
+                    Switch(plan);
+                    return;
+                }
+                foreach (var row in rows.Where(r => r.status == "ready")) row.status = "skipped";
+                Message = Summary(rows,plan.start);
                 if (Q.beep) EditorApplication.Beep();
                 if (Hook.Length > 0) await Notify();
+                Restore(plan);
             }
             catch (Exception e) { Message = e.ToString(); }
             finally
             {
-                if (manual == null && rows.Any(r => r.needsId)) ShowResults = true;
+                if (!plan.manual && Q.rows.Any(r => r.needsId)) ShowResults = true;
                 Active = null;
                 current = null;
-                Busy = false;
+                running = false;
                 Q.Store();
+            }
+        }
+
+        static string Summary(Row[] rows,double start) => T("summary",rows.Count(r => r.status == "success"),
+            rows.Count(r => r.status == "failed"),rows.Count(r => r.status is "skipped" or "ready"),(int)(Now-start));
+
+        static async Task UploadRow(PlatformPlan plan,PlatformPlan.Item item,Row row,CancellationToken token)
+        {
+            string id = item.destination;
+            string overrideId = plan.manual || plan.index > 0 ? id : null;
+            for (int i = 0; i <= Q.retries; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!item.Matches(row) || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
+                    throw new Exception(T("owner"));
+                var issue = Check(row,overrideId);
+                if (issue != "") throw new Exception(issue);
+                row.status = "review";
+                var data = await Details(row,id,plan.owner,token);
+                token.ThrowIfCancellationRequested();
+                if (!item.Matches(row) || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
+                    throw new Exception(T("owner"));
+                if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
+                    throw new Exception(T("login"));
+                row.attempt = i + 1;
+                row.status = "running";
+                Started = Now;
+                Q.Store();
+                double previous = row.seconds;
+                try
+                {
+                    using var thumbnail = string.IsNullOrEmpty(id) ? new AvatarThumbnail(row,Q.SolidBackground) : null;
+                    token.ThrowIfCancellationRequested();
+                    await Publish(row,data,plan.manual,target =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
+                            throw new OperationCanceledException();
+                        return Upload(builder,target,data,thumbnail?.FileName,token);
+                    },plan.Last,plan.index > 0);
+                    item.Advance(row,plan.manual && plan.Last);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!Retry(row.attempt,Q.retries,id,ex)) throw;
+                }
+                finally { row.seconds = previous + Now - Started; }
+                if (plan.manual && !EditorUtility.IsPersistent(row.source)) item.sourceId = id;
+                await Wait(Math.Max(1,Q.delay),token);
             }
         }
 
@@ -235,7 +409,8 @@ namespace Faey.Uploads
             Until = 0;
         }
 
-        internal static async Task Publish(Row r, VRCAvatar data, bool manual, Func<GameObject,Task> upload)
+        internal static async Task Publish(Row r, VRCAvatar data, bool manual, Func<GameObject,Task> upload,
+            bool last = true,bool followUp = false)
         {
             var source = r.source;
             string before = r.Blueprint;
@@ -263,17 +438,17 @@ namespace Faey.Uploads
                 }
                 else
                 {
-                    if (manual) SetId(target,data.ID);
+                    if (manual || (followUp && prefab && before == "")) SetId(target,data.ID);
                     if (target.GetComponent<PipelineManager>().blueprintId != data.ID) throw new Exception(T("owner"));
                     await upload(target);
-                    if (manual && prefab && r.writeBack)
+                    if (last && manual && prefab && r.writeBack)
                     {
                         if (!source || r.Blueprint != before) throw new LocalSaveException(T("save",data.ID),null);
                         try { SetId(source,data.ID); }
                         catch (Exception e) { throw new LocalSaveException(T("save",data.ID),e); }
                     }
                 }
-                if (!prefab && Q.hide) active = false;
+                if (last && !prefab && Q.hide) active = false;
             }
             finally
             {
@@ -296,7 +471,7 @@ namespace Faey.Uploads
             builder.OnSdkUploadSuccess += Success;
             try
             {
-                await builder.BuildAndUpload(target,data,thumbnailPath,token);
+                await builder.BuildAndUpload(target,PerPlatformOverrides.GetPlatformOverrides(target),data,thumbnailPath,token);
                 if (!pipeline || !Confirmed(data.ID,pipeline.blueprintId,confirmed))
                     throw new UnconfirmedUploadException();
             }

@@ -33,9 +33,17 @@ New avatars get an automatic 800 × 600 front view. Expand a row and click **Pre
 
 The camera frames visible meshes and accessories on an isolated copy, even for an inactive root or Project prefab. Hidden children, particles and changes made by build-time plugins are excluded. Use a custom image if the preview differs from the finished avatar. The image is rendered again at upload time. The temporary PNG is removed after the attempt.
 
+## Target platforms
+
+Select **PC**, **Android (Quest)** and/or **iOS**. The current Unity target is the default. The selection is saved for the queue and individual uploads. Install missing build support through Unity Hub. Check compatibility and any SDK platform overrides for each avatar before starting.
+
+Save your work first. Upload Studio processes the queue once per selected platform, starting with PC when selected. Unity may reimport assets and reload scripts between platforms. Keep the same account and SDK Builder open. The tool requests a return to the original target at the end. Only planned target changes resume in the same Editor session. Reopening Unity never starts an upload.
+
+Each new avatar uses one SDK-assigned ID across platforms. Expand a row to see completed platforms. A failed or skipped row stops for the rest of that batch. Earlier uploads remain online. Before retrying, select only the remaining platforms and check the destination ID. Use the manual ID list for a new prefab whose asset has no ID. Prefab write-back and scene deactivation wait for the final selected platform.
+
 ## Upload
 
-**Build & Upload** prepares the selected rows for the current build target. Review the eligible avatars, destination IDs and product reminders. **Continue** starts the queue. **Cancel** leaves without uploading.
+**Build & Upload** prepares the selected rows for the selected platforms. Review the eligible avatars, destination IDs and targets. Marketplace-linked avatars are skipped so sellers can use the SDK Builder’s warning and moderator notes. **Continue** starts the queue. **Cancel** leaves without uploading.
 
 Both new avatars and updates use the VRChat SDK’s public `BuildAndUpload` method. Keep the SDK Builder visible and respond to any ownership or other prompts there or in Unity. The queue may pause for each avatar. Continuing the review does not grant consent. The SDK assigns new IDs and may clear them after a failed build or declined agreement.
 
@@ -47,19 +55,27 @@ Expand **Avatars started without IDs** after the batch. The list retains new upl
 
 Scene uploads use the scene instance. Save your scene to keep ID or visibility changes. Prefab uploads use temporary instances. The manual ID stays local unless you enable **Also save the ID to the prefab after success**. Removing a row also removes its local history.
 
+## Responsible use / ご利用にあたって
+
+Faey Upload Studio is an independent tool unaffiliated with VRChat. Upload only material you own or have permission to upload, including outfits and accessories. Respect asset licenses, the [VRChat Terms of Service](https://hello.vrchat.com/legal) and [Community Guidelines](https://hello.vrchat.com/community-guidelines). Check each destination and back up your project. An update can overwrite existing online content.
+
+Faey Upload Studio は VRChat 非公式のツールです。衣装やアクセサリーを含め、アップロードする権利があるものだけを使用してください。各素材の利用条件、[VRChat 利用規約](https://hello.vrchat.com/legal)、[コミュニティガイドライン](https://hello.vrchat.com/community-guidelines)を守ってください。更新すると既存のアバターが上書きされるため、事前にプロジェクトをバックアップし、アップロード先を確認してください。
+
 ## Settings and privacy
 
-**Reset** at the bottom right of Settings restores a five-second delay, three retries for updates, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, selected folder, custom thumbnails and language stay unchanged.
+**Reset** at the bottom right of Settings selects the active platform and restores a five-second delay, three retries for updates, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, selected folder, custom thumbnails and language stay unchanged.
 
 **Deactivate scene avatars after successful upload** turns off the scene avatar's root GameObject, like clearing the active checkbox in the Inspector. The Hierarchy eye icon and prefab assets stay unchanged.
 
-**Retry Failed Uploads** sets the number of additional attempts for existing avatars. Zero turns off retries. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is held in memory. Only counts and elapsed time are sent. The queue, manual IDs, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
+**Retry Failed Uploads** sets the number of additional attempts for existing avatars. Zero turns off retries. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is kept in Unity’s session state until the Editor closes. Only counts and elapsed time are sent. The queue, manual IDs, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
 
 Upload Studio supports English and Japanese only. The language menu uses the shared Faey Studio preference. **Auto / 自動** selects Japanese on Japanese systems and English elsewhere. SDK agreement text and raw diagnostics use the SDK's original wording.
 
 ## Development
 
 [QueueChecks.cs](Tests/QueueChecks.cs) is for disposable projects only. Copy the package into Packages in a clean test project with FaeyUploadCheck in its directory name. Copy the test script into the embedded package's Editor directory. Run Unity with -batchmode -quit and -executeMethod Faey.Uploads.QueueChecks.Run, then reopen the same project with -executeMethod Faey.Uploads.QueueChecks.Reload. Tests use synthetic objects and simulated uploads. They do not verify real network uploads or webhook delivery.
+
+With Android support installed, run QueueChecks.Android using -buildTarget Android between Run and Reload. Switch back with -buildTarget Win64 for Reload.
 
 Run the separate graphics check with -batchmode -quit -executeMethod Faey.Uploads.QueueChecks.Capture on a machine with a graphics device. Omit -nographics for this check.
 
