@@ -179,7 +179,7 @@ namespace Faey.Uploads
                             Q.Store();
                             try
                             {
-                                using var thumbnail = string.IsNullOrEmpty(data.ID) ? new AvatarThumbnail(r,Q.background) : null;
+                                using var thumbnail = string.IsNullOrEmpty(data.ID) ? new AvatarThumbnail(r,Q.SolidBackground) : null;
                                 cts.Token.ThrowIfCancellationRequested();
                                 await Publish(r,data,overrideId != null,target => thumbnail != null
                                     ? Create(builder,target,r,data,thumbnail.FileName,cts.Token)

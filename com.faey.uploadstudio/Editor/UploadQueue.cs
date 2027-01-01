@@ -47,7 +47,17 @@ namespace Faey.Uploads
     {
         public string folder, language;
         public bool hide, beep = true;
-        public Color background = new Color(.35f,.43f,.56f,1f);
+        static readonly Color PreviousDefault = new Color(.35f,.43f,.56f,1f);
+        public Color background = PreviousDefault;
+        enum BackgroundMode { Unset, Scene, Solid }
+        [SerializeField] BackgroundMode backgroundMode;
+        public bool SceneBackground
+        {
+            get => backgroundMode == BackgroundMode.Scene ||
+                (backgroundMode == BackgroundMode.Unset && background == PreviousDefault);
+            set => backgroundMode = value ? BackgroundMode.Scene : BackgroundMode.Solid;
+        }
+        public Color? SolidBackground => SceneBackground ? null : background;
         public int delay = 5, retries = 3;
         public List<Row> rows = new();
         public void Store() => Save(true);

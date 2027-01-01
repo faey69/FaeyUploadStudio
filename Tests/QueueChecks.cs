@@ -25,6 +25,13 @@ namespace Faey.Uploads
             string root = "Assets/Test" + Guid.NewGuid().ToString("N");
             var q = UploadQueue.instance;
             q.rows.Clear();
+            EditorJsonUtility.FromJsonOverwrite("{\"backgroundMode\":0}",q);
+            q.background = new Color(.35f,.43f,.56f,1f);
+            Check(q.SceneBackground && q.SolidBackground == null,"Old default follows Scene view");
+            q.background = Color.red;
+            Check(!q.SceneBackground && q.SolidBackground == Color.red,"Old custom color preserved");
+            q.SceneBackground = true;
+            Check(q.SolidBackground == null && q.background == Color.red,"Remember custom color");
             q.folder = A.CreateFolder("Assets", root.Substring(7));
             A.CreateFolder(root, "Sub");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -100,6 +107,18 @@ namespace Faey.Uploads
             Check(!b.activeSelf && sceneRow.needsId && !sceneRow.included, "New avatar history");
             Batch.Publish(sceneRow,data,true,Fake).GetAwaiter().GetResult();
             Check(!b.activeSelf && sceneRow.Blueprint == data.ID,"Manual scene upload");
+            q.hide = true;
+            b.SetActive(true);
+            Batch.Publish(sceneRow,data,false,Fake).GetAwaiter().GetResult();
+            Check(!b.activeSelf, "Deactivate the scene root after success");
+            b.SetActive(true);
+            try
+            {
+                Batch.Publish(sceneRow,data,false,g => throw new OperationCanceledException()).GetAwaiter().GetResult();
+                Check(false,"Expected cancellation");
+            }
+            catch (OperationCanceledException) { Check(b.activeSelf, "Cancellation restores the active root"); }
+            q.hide = false;
             var catalog = L10n.Load("en");
             Check(catalog.Count > 45, "English");
             foreach (string code in new[] { "en","ja","zh","ko" })
@@ -132,6 +151,9 @@ namespace Faey.Uploads
         {
             var q = UploadQueue.instance;
             Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
+            Check(q.SceneBackground && q.background == Color.red,"Scene preference persisted");
+            q.SceneBackground = false;
+            Check(q.SolidBackground == Color.red,"Switch back to custom color");
             Check(q.rows[1].needsId && q.rows[2].manualId.StartsWith("avtr_") && q.rows.Count == 5 && !q.rows[2].included && q.rows[2].status == "success", "Persistence");
             EditorSceneManager.OpenScene(q.Path + "/Scene.unity");
             Check(q.rows.All(r => r.Resolve()) && q.Refresh() == 0, "Resolve");
@@ -170,6 +192,27 @@ namespace Faey.Uploads
             q.rows.Add(row);
             Check(!q.HasSceneAvatar && Batch.Check(row) == "", "Prefab-only queue and automatic thumbnail");
             var prior = RenderTexture.active;
+            var oldSky = RenderSettings.skybox;
+            var sky = new Material(Shader.Find("Skybox/Procedural"));
+            try
+            {
+                RenderSettings.skybox = sky;
+                var auto = AvatarThumbnail.Render(root,null);
+                var top = auto.GetPixel(10,580);
+                var bottom = auto.GetPixel(10,20);
+                Debug.Log("Sky samples " + top + " / " + bottom);
+                Check(top != bottom && RenderSettings.skybox == sky, "Scene skybox and unchanged environment");
+                UnityEngine.Object.DestroyImmediate(auto);
+                RenderSettings.skybox = null;
+                var plain = AvatarThumbnail.Render(root,null);
+                Check(plain.GetPixel(10,580) == plain.GetPixel(10,20), "Solid fallback without skybox");
+                UnityEngine.Object.DestroyImmediate(plain);
+            }
+            finally
+            {
+                RenderSettings.skybox = oldSky;
+                UnityEngine.Object.DestroyImmediate(sky);
+            }
             string file;
             using (var image = new AvatarThumbnail(row,Color.blue))
             {

@@ -24,7 +24,7 @@ namespace Faey.Uploads
             return ext is ".png" or ".jpg" or ".jpeg" ? Path.GetFullPath(path) : null;
         }
 
-        public AvatarThumbnail(Row row, Color background)
+        public AvatarThumbnail(Row row, Color? background)
         {
             if (!string.IsNullOrEmpty(row.image))
             {
@@ -52,10 +52,15 @@ namespace Faey.Uploads
 
         // Keep the copy inactive. Submit its visible meshes explicitly so cameras, lights,
         // scripts and unrelated scene objects cannot participate in the portrait.
-        public static Texture2D Render(GameObject source, Color background)
+        public static Texture2D Render(GameObject source, Color? background)
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 throw new InvalidOperationException(T("capture.graphics"));
+            // Read the editor environment before switching to the isolated preview scene.
+            var view = SceneView.lastActiveSceneView;
+            var sky = !background.HasValue && (!view || view.sceneViewState.skyboxEnabled)
+                ? RenderSettings.skybox : null;
+            var clearColor = background ?? (view && view.camera ? view.camera.backgroundColor : Color.gray);
             var preview = new PreviewRenderUtility();
             var baked = new List<Mesh>();
             var previous = RenderTexture.active;
@@ -117,8 +122,9 @@ namespace Faey.Uploads
                 camera.farClipPlane = 2 * bounds.extents.z + 2 * halfHeight + 2;
                 camera.transform.SetPositionAndRotation(bounds.center + Vector3.forward * (camera.farClipPlane / 2),
                     Quaternion.Euler(0,180,0));
-                camera.clearFlags = CameraClearFlags.SolidColor;
-                camera.backgroundColor = background;
+                camera.backgroundColor = clearColor;
+                camera.clearFlags = sky ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
+                if (sky) camera.gameObject.AddComponent<Skybox>().material = sky;
                 preview.ambientColor = new Color(.4f,.4f,.4f);
                 preview.lights[0].transform.rotation = Quaternion.Euler(32,150,0);
                 preview.lights[0].intensity = .75f;
