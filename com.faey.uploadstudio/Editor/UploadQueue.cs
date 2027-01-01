@@ -21,6 +21,7 @@ namespace Faey.Uploads
         public double seconds;
         public int attempt;
         public string status = "ready";
+        [NonSerialized] public bool expanded;
         [NonSerialized] public GameObject source, problem;
         [NonSerialized] public Texture2D preview;
 
