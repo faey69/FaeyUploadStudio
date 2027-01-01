@@ -39,6 +39,7 @@ namespace Faey.Uploads
             var z = Make("Z");
             Make("Sub/Child");
             Check(q.Append(new[] { b, z, a, z }) == 3, "Mixed selection");
+            Check(q.HasSceneAvatar, "Mixed queue can sort by hierarchy");
             Check(q.rows.All(r => !r.expanded), "Initially collapsed");
             q.rows[1].expanded = true;
             q.rows[1].included = false;
@@ -135,6 +136,88 @@ namespace Faey.Uploads
             EditorSceneManager.OpenScene(q.Path + "/Scene.unity");
             Check(q.rows.All(r => r.Resolve()) && q.Refresh() == 0, "Resolve");
             Debug.Log("RELOAD PASS");
+        }
+
+        // Run with a graphics device, without -nographics.
+        public static void Capture()
+        {
+            Check(Application.isBatchMode && Application.dataPath.Contains("FaeyUploadCheck"), "Use a temporary test project");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+            var root = new GameObject("Test avatar");
+            root.AddComponent<VRCAvatarDescriptor>();
+            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.transform.SetParent(root.transform);
+            body.transform.localScale = new Vector3(.65f,1,.65f);
+            var accessory = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            accessory.transform.SetParent(root.transform);
+            accessory.transform.localScale = Vector3.one * .25f;
+            accessory.transform.localPosition = new Vector3(1.9f,.4f,.2f);
+            var hidden = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            hidden.transform.SetParent(root.transform);
+            hidden.transform.localPosition = Vector3.up * 25;
+            hidden.SetActive(false);
+            var blocker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            blocker.transform.localScale = new Vector3(20,20,.2f);
+            blocker.transform.position = Vector3.forward;
+            root.SetActive(false);
+            root.transform.rotation = Quaternion.Euler(0,90,0);
+            string path = "Assets/" + Guid.NewGuid().ToString("N");
+            EditorSceneManager.SaveScene(scene,path + ".unity");
+            var prefab = PrefabUtility.SaveAsPrefabAsset(root,path + ".prefab");
+            var row = new Row { source = prefab };
+            var q = UploadQueue.instance;
+            q.rows.Clear();
+            q.rows.Add(row);
+            Check(!q.HasSceneAvatar && Batch.Check(row) == "", "Prefab-only queue and automatic thumbnail");
+            var prior = RenderTexture.active;
+            string file;
+            using (var image = new AvatarThumbnail(row,Color.blue))
+            {
+                file = image.FileName;
+                var png = System.IO.File.ReadAllBytes(file);
+                var texture = new Texture2D(2,2);
+                Check(texture.LoadImage(png) && texture.width == 800 && texture.height == 600, "PNG dimensions");
+                var pixels = texture.GetPixels32();
+                var subject = Enumerable.Range(0,pixels.Length).Where(i => pixels[i].r > 30).ToArray();
+                Check(pixels[0].b > 200 && subject.Length > 10000, "Background and foreground");
+                Check(subject.Min(i => i%800) > 5 && subject.Max(i => i%800) < 795 &&
+                    subject.Min(i => i/800) > 5 && subject.Max(i => i/800) < 595, "No clipping");
+                Check(subject.Any(i => i%800 < 110) && subject.Any(i => i%800 > 690), "Accessory included");
+                UnityEngine.Object.DestroyImmediate(texture);
+                System.IO.File.WriteAllBytes(path + ".png",png);
+            }
+            Check(!System.IO.File.Exists(file), "Temporary PNG cleanup");
+            A.ImportAsset(path + ".png");
+            row.image = A.AssetPathToGUID(path + ".png");
+            using (var image = new AvatarThumbnail(row,Color.red))
+                Check(image.FileName == System.IO.Path.GetFullPath(path + ".png"), "Manual override");
+            Check(System.IO.File.Exists(path + ".png"), "Manual image preserved");
+            row.image = Guid.NewGuid().ToString("N");
+            Check(Batch.Check(row) == L10n.T("image"), "Missing override must not silently fall back");
+            var preview = AvatarThumbnail.Render(root,Color.green);
+            Check(preview.GetPixel(0,0).g > .8f && !root.activeSelf && !hidden.activeSelf &&
+                RenderTexture.active == prior, "Scene state and background");
+            UnityEngine.Object.DestroyImmediate(preview);
+            var skinRoot = new GameObject("Skinned avatar");
+            skinRoot.SetActive(false);
+            var skin = skinRoot.AddComponent<SkinnedMeshRenderer>();
+            var mesh = UnityEngine.Object.Instantiate(body.GetComponent<MeshFilter>().sharedMesh);
+            mesh.bindposes = new[] { Matrix4x4.identity };
+            mesh.boneWeights = Enumerable.Repeat(new BoneWeight { boneIndex0 = 0, weight0 = 1 },mesh.vertexCount).ToArray();
+            skin.sharedMesh = mesh;
+            skin.bones = new[] { skinRoot.transform };
+            skin.rootBone = skinRoot.transform;
+            skin.sharedMaterial = body.GetComponent<MeshRenderer>().sharedMaterial;
+            var portrait = AvatarThumbnail.Render(skinRoot,Color.black);
+            Check(portrait.GetPixel(400,300).r > .1f && portrait.GetPixel(400,8).r < .05f &&
+                portrait.GetPixel(400,591).r < .05f, "Inactive skinned avatar with head and foot margins");
+            UnityEngine.Object.DestroyImmediate(portrait);
+            skin.enabled = false;
+            try { AvatarThumbnail.Render(skinRoot,Color.black); Check(false,"Expected empty capture failure"); }
+            catch (InvalidOperationException e) { Check(e.Message == L10n.T("capture.empty"),"Empty avatar"); }
+            UnityEngine.Object.DestroyImmediate(skinRoot);
+            UnityEngine.Object.DestroyImmediate(mesh);
+            Debug.Log("CAPTURE PASS");
         }
     }
 }

@@ -47,6 +47,7 @@ namespace Faey.Uploads
     {
         public string folder, language;
         public bool hide, beep = true;
+        public Color background = new Color(.35f,.43f,.56f,1f);
         public int delay = 5, retries = 3;
         public List<Row> rows = new();
         public void Store() => Save(true);
@@ -101,6 +102,8 @@ namespace Faey.Uploads
                         yield return avatar.gameObject;
             }
         }
+
+        public bool HasSceneAvatar => rows.Any(r => r.source && !EditorUtility.IsPersistent(r.source));
 
         public void Sort()
         {
