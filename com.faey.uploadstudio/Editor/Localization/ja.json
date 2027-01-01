@@ -14,7 +14,7 @@
     {"key":"upload.fetch","value":"情報を取得"},
     {"key":"upload.fetch.tooltip","value":"キュー内の Blueprint ID があるすべてのアバターの名前とサムネイルを VRChat から再取得します。"},
     {"key":"upload.check","value":"事前チェック"},
-    {"key":"upload.check.tooltip","value":"選択したアバターの参照元、ディスクリプター、スクリプトの欠落、ID の重複、サムネイルファイルの不備をローカルで確認します。アップロードは行いません。"},
+    {"key":"upload.check.tooltip","value":"選択したアバターの参照元、ディスクリプター、スクリプトの欠落、ID の重複、サムネイルの不備をアップロードせずに確認します。「ビルドしてアップロード」でも同じチェックを自動で行います。"},
     {"key":"upload.delay","value":"待機時間（秒）"},
     {"key":"upload.retries","value":"アップロード再試行回数"},
     {"key":"upload.hide","value":"アップロード成功後にシーンのアバターを非アクティブにする"},
