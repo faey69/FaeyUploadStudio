@@ -23,7 +23,11 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 
 **Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing or unsupported custom thumbnail files for new avatars. It also flags previous creation attempts that need the manual ID workflow. Neither button builds or uploads an avatar.
 
+Click **×** beside a notice to dismiss it. Dismissing a warning or error leaves upload checks and failure logs intact.
+
 ## Thumbnails
+
+Click **Close Preview** or collapse the row to close its thumbnail preview.
 
 New avatars get an automatic 800 × 600 front view. Expand a row and click **Preview Thumbnail** to check the framing. By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved. For a custom image, select a PNG or JPEG under **Custom Thumbnail**. **Use Automatic Capture** clears that choice. Updates keep the existing online image.
 

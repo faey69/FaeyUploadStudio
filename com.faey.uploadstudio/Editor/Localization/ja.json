@@ -79,6 +79,9 @@
     {"key":"upload.capture.background","value":"サムネイルの背景色"},
     {"key":"upload.capture.reset","value":"自動撮影に戻す"},
     {"key":"upload.capture.preview","value":"サムネイルをプレビュー"},
+    {"key":"upload.capture.close","value":"プレビューを閉じる"},
+    {"key":"upload.message.close.tooltip","value":"メッセージを閉じる"},
+    {"key":"upload.agreement.show","value":"同意事項を表示"},
     {"key":"upload.capture.graphics","value":"自動撮影にはグラフィックスデバイスが必要です。PNG または JPEG を指定してください。"},
     {"key":"upload.capture.empty","value":"表示できるメッシュがありません。アバターを確認するか、PNG または JPEG を指定してください。"}
   ]

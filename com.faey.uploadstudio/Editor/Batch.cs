@@ -23,7 +23,14 @@ namespace Faey.Uploads
         public static bool Busy { get; private set; }
         public static Row Active { get; private set; }
         public static bool ShowResults;
-        public static string Message, Hook = "";
+        public static string Hook = "";
+        static string message;
+        public static int MessageRevision { get; private set; }
+        public static string Message
+        {
+            get => message;
+            set { message = value; MessageRevision++; }
+        }
         public static double Until, Started;
         public static double Now => EditorApplication.timeSinceStartup;
         public static void Skip(bool all)
@@ -71,6 +78,7 @@ namespace Faey.Uploads
 
         static void Fail(Row r, string error)
         {
+            r.errorHidden = false;
             r.error = error;
             r.status = "failed";
             Q.Store();
@@ -103,6 +111,7 @@ namespace Faey.Uploads
                 foreach (var r in Q.rows) r.Resolve();
                 foreach (var r in rows)
                 {
+                    r.ShowNotices();
                     r.status = "ready";
                     r.error = "";
                     r.seconds = r.attempt = 0;
