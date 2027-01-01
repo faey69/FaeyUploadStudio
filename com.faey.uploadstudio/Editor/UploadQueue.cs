@@ -45,7 +45,7 @@ namespace Faey.Uploads
     [FilePath("UserSettings/FaeyUploadStudio.asset", FilePathAttribute.Location.ProjectFolder)]
     internal class UploadQueue : ScriptableSingleton<UploadQueue>
     {
-        public string folder, language;
+        public string folder;
         public bool hide, beep = true;
         static readonly Color PreviousDefault = new Color(.35f,.43f,.56f,1f);
         public Color background = PreviousDefault;
@@ -114,6 +114,13 @@ namespace Faey.Uploads
         }
 
         public bool HasSceneAvatar => rows.Any(r => r.source && !EditorUtility.IsPersistent(r.source));
+
+        public void Move(Row row,int index)
+        {
+            if (index < 0 || index >= rows.Count || !rows.Remove(row)) return;
+            rows.Insert(index,row);
+            Store();
+        }
 
         public void Sort()
         {

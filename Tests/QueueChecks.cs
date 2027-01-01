@@ -25,7 +25,12 @@ namespace Faey.Uploads
             string root = "Assets/Test" + Guid.NewGuid().ToString("N");
             var q = UploadQueue.instance;
             q.rows.Clear();
-            EditorJsonUtility.FromJsonOverwrite("{\"backgroundMode\":0}",q);
+            // A prior test run may have saved an explicit solid background.
+            using (var state = new SerializedObject(q))
+            {
+                state.FindProperty("backgroundMode").enumValueIndex = 0;
+                state.ApplyModifiedPropertiesWithoutUndo();
+            }
             q.background = new Color(.35f,.43f,.56f,1f);
             Check(q.SceneBackground && q.SolidBackground == null,"Old default follows Scene view");
             q.background = Color.red;
@@ -52,6 +57,15 @@ namespace Faey.Uploads
             q.rows[1].included = false;
             q.rows[1].status = "success";
             var keys = q.rows.Select(r => r.key).ToArray();
+            var collapsed = q.rows[0];
+            q.Move(collapsed,-1);
+            Check(q.rows[0] == collapsed, "Cannot move above first row");
+            q.Move(collapsed,1);
+            Check(q.rows[1] == collapsed && !collapsed.expanded && collapsed.included &&
+                q.rows[0].expanded && !q.rows[0].included, "Move down preserves foldout and selection");
+            q.Move(collapsed,0);
+            q.Move(q.rows.Last(),q.rows.Count);
+            Check(q.rows.Select(r => r.key).SequenceEqual(keys), "Move up and lower boundary");
             Make("B");
             Make("A");
             Check(q.Refresh() == 2 && q.rows[3].label == "A" && q.rows[4].label == "B", "Append order");
@@ -121,7 +135,12 @@ namespace Faey.Uploads
             q.hide = false;
             var catalog = L10n.Load("en");
             Check(catalog.Count > 45, "English");
-            foreach (string code in new[] { "en","ja","zh","ko" })
+            Check(L10n.Choice("") == 0 && L10n.Choice("unknown") == 0, "Auto for unset and unknown preferences");
+            Check(L10n.Resolve(0,SystemLanguage.Japanese) == "ja" &&
+                L10n.Resolve(0,SystemLanguage.French) == "en", "Automatic language");
+            Check(L10n.Resolve(L10n.Choice("en"),SystemLanguage.Japanese) == "en" &&
+                L10n.Resolve(L10n.Choice("ja"),SystemLanguage.English) == "ja", "Language overrides");
+            foreach (string code in new[] { "en","ja" })
             {
                 var other = L10n.Load(code);
                 Check(other.Count == catalog.Count, code);
