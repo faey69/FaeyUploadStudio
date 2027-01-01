@@ -15,7 +15,7 @@ namespace Faey.Uploads
         TaskCompletionSource<bool> answer;
         List<(string source,string destination,bool sale)> avatars;
         string agreement;
-        bool creating;
+        bool creating, warningHidden, agreementHidden;
         Vector2 scroll;
 
         internal static Task<bool> Ask(Dictionary<Row,VRCAvatar> plans)
@@ -44,15 +44,20 @@ namespace Faey.Uploads
         {
             if (answer == null) { Close(); return; }
             GUILayout.Label(T("confirm",avatars.Count,EditorUserBuildSettings.activeBuildTarget),EditorStyles.wordWrappedLabel);
-            if (creating) EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
+            if (creating && !warningHidden) warningHidden = Notice.Draw(T("warning"),MessageType.Warning);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             foreach (var item in avatars)
                 GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) +
                     (item.sale ? "\n" + T("sale") : ""),EditorStyles.helpBox);
             EditorGUILayout.EndScrollView();
-            EditorGUILayout.HelpBox(agreement,MessageType.Info);
+            if (agreementHidden)
+            {
+                if (GUILayout.Button(T("agreement.show"))) agreementHidden = false;
+            }
+            else agreementHidden = Notice.Draw(agreement,MessageType.Info);
             using var bar = new EditorGUILayout.HorizontalScope();
             if (GUILayout.Button(T("cancel"))) { Close(); return; }
+            using var disabled = new EditorGUI.DisabledScope(agreementHidden);
             if (GUILayout.Button(T("agree")))
             {
                 answer.TrySetResult(agreement == VRCCopyrightAgreement.AgreementText);

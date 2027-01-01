@@ -79,6 +79,9 @@
     {"key":"upload.capture.background","value":"Thumbnail Background"},
     {"key":"upload.capture.reset","value":"Use Automatic Capture"},
     {"key":"upload.capture.preview","value":"Preview Thumbnail"},
+    {"key":"upload.capture.close","value":"Close Preview"},
+    {"key":"upload.message.close.tooltip","value":"Close message"},
+    {"key":"upload.agreement.show","value":"Show Agreement"},
     {"key":"upload.capture.graphics","value":"Automatic capture needs a graphics device. Select a PNG or JPEG instead."},
     {"key":"upload.capture.empty","value":"No visible avatar mesh found. Check the avatar or select a PNG or JPEG."}
   ]

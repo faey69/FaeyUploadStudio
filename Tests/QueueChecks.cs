@@ -25,6 +25,16 @@ namespace Faey.Uploads
             string root = "Assets/Test" + Guid.NewGuid().ToString("N");
             var q = UploadQueue.instance;
             q.rows.Clear();
+            foreach (var height in new[] { 40f, 84f, 130f })
+            {
+                var (box,close) = Notice.Split(new Rect(7,12,330,height));
+                Check(box.y == close.y && box.height == close.height && close.height == height &&
+                    close.xMax == 337 && close.width == 26 && close.xMin - box.xMax == 4, "Full-height message close");
+            }
+            Batch.Message = "test";
+            int revision = Batch.MessageRevision;
+            Batch.Message = "test";
+            Check(Batch.MessageRevision != revision,"Repeated notifications can be shown again");
             // A prior test run may have saved an explicit solid background.
             using (var state = new SerializedObject(q))
             {
@@ -80,6 +90,14 @@ namespace Faey.Uploads
             Check(q.rows[0].source == a && q.rows[1].source == b, "Hierarchy");
             a.GetComponent<PipelineManager>().blueprintId = b.GetComponent<PipelineManager>().blueprintId = "avtr_test";
             Check(q.Duplicate(q.rows[0]), "Duplicate");
+            var failed = q.rows[0];
+            failed.error = Batch.Check(failed);
+            failed.hiddenWarning = failed.error;
+            failed.errorHidden = true;
+            Check(Batch.Check(failed) == L10n.T("duplicate"),"Dismissal cannot bypass precheck");
+            failed.ShowNotices();
+            Check(failed.hiddenWarning == null && !failed.errorHidden && failed.error == L10n.T("duplicate"),
+                "New checks restore notices without losing the log");
             Batch.SetId(a,"");
             Check(!q.Duplicate(q.rows[0]) && q.rows[0].Blueprint == "", "Detach scene");
             Batch.SetId(z,"avtr_test");
@@ -224,6 +242,17 @@ namespace Faey.Uploads
             q.rows.Add(row);
             Check(!q.HasSceneAvatar && Batch.Check(row) == "", "Prefab-only queue and automatic thumbnail");
             var prior = RenderTexture.active;
+            var window = ScriptableObject.CreateInstance<StudioWindow>();
+            try
+            {
+                window.TogglePreview(row);
+                Check(window.PreviewOpen(row),"Preview opens");
+                window.TogglePreview(row);
+                Check(!window.PreviewOpen(row) && row.source == prefab && q.rows.Contains(row),"Preview closes independently");
+                window.TogglePreview(row);
+                Check(window.PreviewOpen(row),"Preview reopens");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(window); }
             var oldSky = RenderSettings.skybox;
             var sky = new Material(Shader.Find("Skybox/Procedural"));
             try

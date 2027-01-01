@@ -22,6 +22,13 @@ namespace Faey.Uploads
         public int attempt;
         public string status = "ready";
         [NonSerialized] public bool expanded;
+        [NonSerialized] public string hiddenWarning, hiddenImage;
+        [NonSerialized] public bool errorHidden;
+        public void ShowNotices()
+        {
+            hiddenWarning = hiddenImage = null;
+            errorHidden = false;
+        }
         [NonSerialized] public GameObject source, problem;
         [NonSerialized] public Texture2D preview;
 

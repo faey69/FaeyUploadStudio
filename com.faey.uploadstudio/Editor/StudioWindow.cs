@@ -17,6 +17,23 @@ namespace Faey.Uploads
         int generation;
         Texture2D portrait;
         Row portraitRow;
+        int hiddenMessage = -1;
+        Row[] hiddenFresh;
+
+        internal bool PreviewOpen(Row row) => portrait && portraitRow == row;
+
+        internal void TogglePreview(Row row)
+        {
+            bool open = PreviewOpen(row);
+            ClearPortrait();
+            if (open) return;
+            try
+            {
+                portrait = AvatarThumbnail.Render(row.source,Q.SolidBackground);
+                portraitRow = row;
+            }
+            catch (Exception e) { Batch.Message = e.Message; }
+        }
 
         void ClearPortrait()
         {
@@ -30,6 +47,7 @@ namespace Faey.Uploads
 
         void OnEnable()
         {
+            foreach (var row in Q.rows) row.ShowNotices();
             EditorApplication.hierarchyChanged += Resolve;
             EditorApplication.projectChanged += Resolve;
             EditorApplication.delayCall += Resolve;
@@ -114,8 +132,10 @@ namespace Faey.Uploads
                     if (GUILayout.Button(new GUIContent(T("check"),T("check.tooltip"))))
                     {
                         Resolve();
+                        hiddenFresh = null;
                         foreach (var row in Q.rows.Where(x => x.included))
                         {
+                            row.ShowNotices();
                             row.error = Batch.Check(row);
                             row.status = row.error == "" ? "ready" : "failed";
                         }
@@ -127,7 +147,8 @@ namespace Faey.Uploads
             }
             if (EditorGUI.EndChangeCheck()) Q.Store();
             EditorGUILayout.EndScrollView();
-            if (!string.IsNullOrEmpty(Batch.Message)) EditorGUILayout.HelpBox(Batch.Message,MessageType.Info);
+            if (!string.IsNullOrEmpty(Batch.Message) && hiddenMessage != Batch.MessageRevision &&
+                Notice.Draw(Batch.Message,MessageType.Info)) hiddenMessage = Batch.MessageRevision;
             Footer();
         }
 
@@ -251,10 +272,14 @@ namespace Faey.Uploads
                     return;
                 }
             }
+            if (portraitRow == r && (!r.expanded || !r.source || id != "" || r.needsId)) ClearPortrait();
+            string issue = warning == null ? null : warning + id;
+            if (r.hiddenWarning != issue) r.hiddenWarning = null;
             if (stack) GUILayout.Label(summary,EditorStyles.wordWrappedMiniLabel);
             if (!r.expanded) return;
-            if (!r.source) EditorGUILayout.HelpBox(T("missing"),MessageType.Warning);
-            else if (id.Length > 0)
+            if (warning != null && r.hiddenWarning == null &&
+                Notice.Draw(warning,duplicate ? MessageType.Error : MessageType.Warning,true)) r.hiddenWarning = issue;
+            if (r.source && id.Length > 0)
             {
                 if (r.remoteId == id)
                 {
@@ -263,17 +288,16 @@ namespace Faey.Uploads
                     GUILayout.Label(r.remote,EditorStyles.wordWrappedLabel);
                 }
                 EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(17));
-                if (duplicate) EditorGUILayout.HelpBox(T("duplicate"),MessageType.Error);
             }
-            else if (r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
-            else
-            {
-                EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
-                ThumbnailControls(r);
-            }
+            else if (r.source && r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
+            else if (r.source) ThumbnailControls(r);
             if (!string.IsNullOrEmpty(r.error))
             {
-                EditorGUILayout.HelpBox(r.error.Split('\n')[0], MessageType.Error);
+                string detail = r.error.Split('\n')[0];
+                bool imageWarning = r.source && id == "" && !r.needsId && !string.IsNullOrEmpty(r.image) &&
+                    detail == T("image") && AvatarThumbnail.OverridePath(r.image) == null;
+                if (!r.errorHidden && detail != warning && !imageWarning &&
+                    Notice.Draw(detail,MessageType.Error,true)) r.errorHidden = true;
                 if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = r.error;
             }
             if (id != "" && GUILayout.Button(T("detach")) &&
@@ -293,25 +317,18 @@ namespace Faey.Uploads
             if (texture != next)
             {
                 r.image = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
+                r.hiddenImage = null;
                 ClearPortrait();
             }
             if (!string.IsNullOrEmpty(r.image))
             {
-                if (AvatarThumbnail.OverridePath(r.image) == null) EditorGUILayout.HelpBox(T("image"),MessageType.Error);
-                if (GUILayout.Button(T("capture.reset"))) r.image = "";
+                if (AvatarThumbnail.OverridePath(r.image) != null) r.hiddenImage = null;
+                else if (r.hiddenImage != r.image && Notice.Draw(T("image"),MessageType.Error,true)) r.hiddenImage = r.image;
+                if (GUILayout.Button(T("capture.reset"))) r.image = r.hiddenImage = null;
                 return;
             }
-            if (GUILayout.Button(T("capture.preview")))
-            {
-                ClearPortrait();
-                try
-                {
-                    portrait = AvatarThumbnail.Render(r.source,Q.SolidBackground);
-                    portraitRow = r;
-                }
-                catch (Exception e) { Batch.Message = e.Message; }
-            }
-            if (portrait && portraitRow == r)
+            if (GUILayout.Button(T(PreviewOpen(r) ? "capture.close" : "capture.preview"))) TogglePreview(r);
+            if (PreviewOpen(r))
             {
                 var rect = GUILayoutUtility.GetRect(0,180,GUILayout.ExpandWidth(true));
                 GUI.DrawTexture(rect,portrait,ScaleMode.ScaleToFit);
@@ -320,6 +337,7 @@ namespace Faey.Uploads
 
         void StartBatch(Row manual)
         {
+            hiddenFresh = null;
             generation++;
             fetching = false;
             Q.Store();
@@ -357,8 +375,10 @@ namespace Faey.Uploads
             if (!Batch.Busy)
             {
                 using var disabled = new EditorGUI.DisabledScope(count == 0 || EditorApplication.isPlayingOrWillChangePlaymode);
-                bool fresh = Q.rows.Any(r => r.included && r.source && r.Blueprint == "" && !r.needsId);
-                if (fresh) EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
+                var freshRows = Q.rows.Where(r => r.included && r.source && r.Blueprint == "" && !r.needsId);
+                bool fresh = freshRows.Any();
+                if (hiddenFresh != null && !freshRows.SequenceEqual(hiddenFresh)) hiddenFresh = null;
+                if (fresh && hiddenFresh == null && Notice.Draw(T("warning"),MessageType.Warning)) hiddenFresh = freshRows.ToArray();
                 if (GUILayout.Button(T("start",count),GUILayout.Height(30)) &&
                     (!fresh || EditorUtility.DisplayDialog("Faey Upload Studio",T("warning"),T("continue"),T("cancel"))))
                     StartBatch(null);
