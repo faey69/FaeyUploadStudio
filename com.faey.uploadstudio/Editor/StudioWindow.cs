@@ -64,8 +64,9 @@ namespace Faey.Uploads
         {
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
-                GUILayout.Label("Faey Upload Studio",EditorStyles.boldLabel);
+                GUILayout.Label(position.width < 395 ? "FAEY / Upload Studio" : "FAEY    /    Upload Studio",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
+                GUILayout.Label("0.1.0",EditorStyles.miniLabel);
                 Selector();
             }
             if (Batch.ShowResults && !settings && !Batch.Busy && !shown)
@@ -204,11 +205,11 @@ namespace Faey.Uploads
             double seconds = r.status == "running" ? Batch.Now - Batch.Started : r.seconds;
             string summary = T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
                 (r.attempt > 0 ? "   ×" + r.attempt : "");
-            bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 250 > position.width;
+            bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 365 > position.width;
             using (new EditorGUILayout.HorizontalScope())
             {
                 r.included = GUILayout.Toggle(r.included,"",GUILayout.Width(17));
-                var rect = EditorGUILayout.GetControlRect(false,EditorGUIUtility.singleLineHeight);
+                var rect = GUILayoutUtility.GetRect(0,EditorGUIUtility.singleLineHeight,GUILayout.ExpandWidth(true));
                 bool changed = GUI.changed;
                 r.expanded = EditorGUI.Foldout(rect,r.expanded,new GUIContent(name,name),true,EditorStyles.foldout);
                 GUI.changed = changed;
@@ -216,6 +217,21 @@ namespace Faey.Uploads
                     GUILayout.Label(new GUIContent(EditorGUIUtility.IconContent("console.warnicon.sml").image,warning),
                         GUILayout.Width(18),GUILayout.Height(18));
                 if (!stack) GUILayout.Label(summary,EditorStyles.miniLabel,GUILayout.ExpandWidth(false));
+                using (new EditorGUI.DisabledScope(!r.source))
+                {
+                    if (GUILayout.Button(T("locate"),EditorStyles.miniButton,GUILayout.Width(54)))
+                    {
+                        Selection.activeObject = r.problem ? r.problem : r.source;
+                        EditorGUIUtility.PingObject(Selection.activeObject);
+                    }
+                }
+                int i = Q.rows.IndexOf(r);
+                using (new EditorGUI.DisabledScope(i <= 0))
+                    if (GUILayout.Button(new GUIContent("↑",T("up.tooltip")),EditorStyles.miniButtonLeft,GUILayout.Width(24)))
+                        Q.Move(r,i-1);
+                using (new EditorGUI.DisabledScope(i >= Q.rows.Count-1))
+                    if (GUILayout.Button(new GUIContent("↓",T("down.tooltip")),EditorStyles.miniButtonRight,GUILayout.Width(24)))
+                        Q.Move(r,i+1);
                 if (GUILayout.Button(new GUIContent("×",T("remove")),EditorStyles.miniButton,GUILayout.Width(24)) &&
                     (!r.needsId || EditorUtility.DisplayDialog(name,T("forget"),T("remove"),T("cancel"))))
                 {
@@ -251,12 +267,6 @@ namespace Faey.Uploads
                 EditorGUILayout.HelpBox(r.error.Split('\n')[0], MessageType.Error);
                 if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = r.error;
             }
-            using var actions = new EditorGUILayout.HorizontalScope();
-            if (GUILayout.Button(T("locate")) && r.source)
-            {
-                Selection.activeObject = r.problem ? r.problem : r.source;
-                EditorGUIUtility.PingObject(Selection.activeObject);
-            }
             if (id != "" && GUILayout.Button(T("detach")) &&
                 EditorUtility.DisplayDialog(T("detach"),T("detachAsk",r.source.name,id),T("detach"),T("cancel")))
             {
@@ -265,9 +275,6 @@ namespace Faey.Uploads
                 r.remoteId = r.error = "";
                 r.status = "ready";
             }
-            int i = Q.rows.IndexOf(r);
-            if (GUILayout.Button("▲",GUILayout.Width(28)) && i > 0) Move(r,i-1);
-            if (GUILayout.Button("▼",GUILayout.Width(28)) && i+1 < Q.rows.Count) Move(r,i+1);
         }
 
         void ThumbnailControls(Row r)
@@ -300,13 +307,6 @@ namespace Faey.Uploads
                 var rect = GUILayoutUtility.GetRect(0,180,GUILayout.ExpandWidth(true));
                 GUI.DrawTexture(rect,portrait,ScaleMode.ScaleToFit);
             }
-        }
-
-        static void Move(Row r,int index)
-        {
-            Q.rows.Remove(r);
-            Q.rows.Insert(index,r);
-            Q.Store();
         }
 
         void StartBatch(Row manual)

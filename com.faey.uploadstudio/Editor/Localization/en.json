@@ -23,6 +23,8 @@
     {"key":"upload.thumbnail","value":"Custom Thumbnail"},
     {"key":"upload.copy","value":"Copy Failure Log"},
     {"key":"upload.locate","value":"Locate"},
+    {"key":"upload.up.tooltip","value":"Move up"},
+    {"key":"upload.down.tooltip","value":"Move down"},
     {"key":"upload.detach","value":"Detach ID"},
     {"key":"upload.detachAsk","value":"Clear {1} on {0}? This changes the source and may affect variants. Keep the ID to restore it manually."},
     {"key":"upload.cancel","value":"Cancel"},

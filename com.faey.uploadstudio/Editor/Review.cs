@@ -13,7 +13,7 @@ namespace Faey.Uploads
     internal sealed class Review : EditorWindow
     {
         TaskCompletionSource<bool> answer;
-        List<string> avatars;
+        List<(string source,string destination,bool sale)> avatars;
         string agreement;
         bool creating;
         Vector2 scroll;
@@ -31,14 +31,14 @@ namespace Faey.Uploads
                 var data = pair.Value;
                 bool fresh = string.IsNullOrEmpty(data.ID);
                 window.creating |= fresh;
-                window.avatars.Add(pair.Key.source.name + "  →  " +
-                    (fresh ? T("new") : data.Name + "\n" + data.ID) + (data.Lock ? "\n" + T("sale") : ""));
+                window.avatars.Add((pair.Key.source.name,fresh ? null : data.Name + "\n" + data.ID,data.Lock));
             }
             window.ShowUtility();
             return window.answer.Task;
         }
 
         void OnDisable() => answer?.TrySetResult(false);
+        void OnInspectorUpdate() => Repaint();
 
         void OnGUI()
         {
@@ -46,7 +46,9 @@ namespace Faey.Uploads
             GUILayout.Label(T("confirm",avatars.Count,EditorUserBuildSettings.activeBuildTarget),EditorStyles.wordWrappedLabel);
             if (creating) EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            foreach (string line in avatars) GUILayout.Label(line,EditorStyles.helpBox);
+            foreach (var item in avatars)
+                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) +
+                    (item.sale ? "\n" + T("sale") : ""),EditorStyles.helpBox);
             EditorGUILayout.EndScrollView();
             EditorGUILayout.HelpBox(agreement,MessageType.Info);
             using var bar = new EditorGUILayout.HorizontalScope();
