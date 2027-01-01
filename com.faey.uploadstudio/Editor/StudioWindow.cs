@@ -135,11 +135,20 @@ namespace Faey.Uploads
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
             Q.delay = EditorGUILayout.IntSlider(T("delay"),Q.delay,0,300);
             Q.retries = EditorGUILayout.IntSlider(new GUIContent(T("retries"),T("retries.tooltip")),Q.retries,0,3);
-            var color = EditorGUILayout.ColorField(new GUIContent(T("capture.background")),Q.background,true,false,false);
-            if (color != Q.background)
+            bool scene = EditorGUILayout.ToggleLeft(T("capture.scene"),Q.SceneBackground);
+            if (scene != Q.SceneBackground)
             {
-                Q.background = color;
+                Q.SceneBackground = scene;
                 ClearPortrait();
+            }
+            if (!scene)
+            {
+                var color = EditorGUILayout.ColorField(new GUIContent(T("capture.background")),Q.background,true,false,false);
+                if (color != Q.background)
+                {
+                    Q.background = color;
+                    ClearPortrait();
+                }
             }
             Q.hide = EditorGUILayout.ToggleLeft(T("hide"),Q.hide);
             Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
@@ -195,7 +204,7 @@ namespace Faey.Uploads
             double seconds = r.status == "running" ? Batch.Now - Batch.Started : r.seconds;
             string summary = T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
                 (r.attempt > 0 ? "   ×" + r.attempt : "");
-            bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 225 > position.width;
+            bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 250 > position.width;
             using (new EditorGUILayout.HorizontalScope())
             {
                 r.included = GUILayout.Toggle(r.included,"",GUILayout.Width(17));
@@ -207,6 +216,15 @@ namespace Faey.Uploads
                     GUILayout.Label(new GUIContent(EditorGUIUtility.IconContent("console.warnicon.sml").image,warning),
                         GUILayout.Width(18),GUILayout.Height(18));
                 if (!stack) GUILayout.Label(summary,EditorStyles.miniLabel,GUILayout.ExpandWidth(false));
+                if (GUILayout.Button(new GUIContent("×",T("remove")),EditorStyles.miniButton,GUILayout.Width(24)) &&
+                    (!r.needsId || EditorUtility.DisplayDialog(name,T("forget"),T("remove"),T("cancel"))))
+                {
+                    if (portraitRow == r) ClearPortrait();
+                    r.DisposePreview();
+                    Q.rows.Remove(r);
+                    Q.Store();
+                    return;
+                }
             }
             if (stack) GUILayout.Label(summary,EditorStyles.wordWrappedMiniLabel);
             if (!r.expanded) return;
@@ -250,13 +268,6 @@ namespace Faey.Uploads
             int i = Q.rows.IndexOf(r);
             if (GUILayout.Button("▲",GUILayout.Width(28)) && i > 0) Move(r,i-1);
             if (GUILayout.Button("▼",GUILayout.Width(28)) && i+1 < Q.rows.Count) Move(r,i+1);
-            if (GUILayout.Button(T("remove")) && (!r.needsId || EditorUtility.DisplayDialog(r.label,T("forget"),T("remove"),T("cancel"))))
-            {
-                if (portraitRow == r) ClearPortrait();
-                r.DisposePreview();
-                Q.rows.Remove(r);
-                Q.Store();
-            }
         }
 
         void ThumbnailControls(Row r)
@@ -279,7 +290,7 @@ namespace Faey.Uploads
                 ClearPortrait();
                 try
                 {
-                    portrait = AvatarThumbnail.Render(r.source,Q.background);
+                    portrait = AvatarThumbnail.Render(r.source,Q.SolidBackground);
                     portraitRow = r;
                 }
                 catch (Exception e) { Batch.Message = e.Message; }
