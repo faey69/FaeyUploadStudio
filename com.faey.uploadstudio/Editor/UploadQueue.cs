@@ -58,9 +58,22 @@ namespace Faey.Uploads
             set => backgroundMode = value ? BackgroundMode.Scene : BackgroundMode.Solid;
         }
         public Color? SolidBackground => SceneBackground ? null : background;
-        public int delay = 5, retries = 3;
+        const int DefaultDelay = 5, DefaultRetries = 3;
+        public int delay = DefaultDelay, retries = DefaultRetries;
         public List<Row> rows = new();
         public void Store() => Save(true);
+
+        public void ResetSettings()
+        {
+            delay = DefaultDelay;
+            retries = DefaultRetries;
+            background = PreviousDefault;
+            SceneBackground = true;
+            hide = false;
+            beep = true;
+            Batch.Hook = "";
+            Store();
+        }
 
         public static bool Valid(GameObject g)
         {

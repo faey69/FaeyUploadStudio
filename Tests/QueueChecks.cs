@@ -176,6 +176,19 @@ namespace Faey.Uploads
             Check(q.rows[1].needsId && q.rows[2].manualId.StartsWith("avtr_") && q.rows.Count == 5 && !q.rows[2].included && q.rows[2].status == "success", "Persistence");
             EditorSceneManager.OpenScene(q.Path + "/Scene.unity");
             Check(q.rows.All(r => r.Resolve()) && q.Refresh() == 0, "Resolve");
+            var folder = q.folder;
+            var rows = JsonUtility.ToJson(q.rows[2]);
+            var order = q.rows.ToArray();
+            q.delay = 90;
+            q.retries = 0;
+            q.beep = false;
+            q.hide = true;
+            Batch.Hook = "test";
+            q.ResetSettings();
+            Check(q.delay == 5 && q.retries == 3 && q.beep && !q.hide && Batch.Hook == "", "Restore upload defaults");
+            Check(q.SceneBackground && q.background == new Color(.35f,.43f,.56f,1f), "Restore thumbnail defaults");
+            Check(q.folder == folder && q.rows.SequenceEqual(order) && JsonUtility.ToJson(q.rows[2]) == rows,
+                "Reset preserves folder, queue order, selection and saved IDs");
             Debug.Log("RELOAD PASS");
         }
 

@@ -16,12 +16,16 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 
 1. Select a single folder under Assets and click **Refresh**. Only direct child .prefab files with an avatar descriptor on the root qualify. New entries append in asset-path order. Refresh preserves existing order, checkboxes, results and unavailable entries. A removed prefab can return on the next refresh.
 2. You can also drop avatar roots from saved scenes or prefab assets into the blue box. **Scan Scenes** includes inactive objects. Save new scene objects first. **Sort by Hierarchy** places scene avatars first in Hierarchy order. Prefabs keep their relative order. The button is disabled for a prefab-only queue.
-3. Check the avatars to upload. Each row header has **Locate** to select the object, **↑** and **↓** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. **Fetch Details** reads names and thumbnails from VRChat. **Precheck** checks for missing sources, scripts and duplicate IDs. Expand a row to use **Detach ID**. This changes the source, including a prefab asset if selected. Record the old ID first.
+3. Check the avatars to upload. Each row header has **Locate** to select the object, **↑** and **↓** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to use **Detach ID**. This changes the source, including a prefab asset if selected. Record the old ID first.
 4. An avatar without a Blueprint ID becomes a new private avatar named after the object. Review the warning in the window and again when starting the batch.
+
+**Fetch Details** refreshes the online name and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
+
+**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing or unsupported custom thumbnail files for new avatars. It also flags previous creation attempts that need the manual ID workflow. Neither button builds or uploads an avatar.
 
 ## Thumbnails
 
-New avatars get an automatic 800 × 600 front view. Expand a row and click **Preview Full-Body Thumbnail** to check the framing. By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved. For a custom image, select a PNG or JPEG under **Custom Thumbnail**. **Use Automatic Capture** clears that choice. Updates keep the existing online image.
+New avatars get an automatic 800 × 600 front view. Expand a row and click **Preview Thumbnail** to check the framing. By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved. For a custom image, select a PNG or JPEG under **Custom Thumbnail**. **Use Automatic Capture** clears that choice. Updates keep the existing online image.
 
 The camera frames visible meshes and accessories on an isolated copy, even for an inactive root or Project prefab. Hidden children, particles and changes made by build-time plugins are excluded. Use a custom image if the preview differs from the finished avatar. The image is rendered again at upload time. The temporary PNG is removed after the attempt.
 
@@ -38,6 +42,8 @@ Expand **Avatars started without IDs** after the batch. The list retains new upl
 Scene uploads use the scene instance. Save your scene to keep ID or visibility changes. Prefab uploads use temporary instances. The manual ID stays local unless you enable **Also save the ID to the prefab after success**. Removing a row also removes its local history.
 
 ## Settings and privacy
+
+**Reset** at the bottom right of Settings restores a five-second delay, three retries for updates, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, selected folder, custom thumbnails and language stay unchanged.
 
 **Deactivate scene avatars after successful upload** turns off the scene avatar's root GameObject, like clearing the active checkbox in the Inspector. The Hierarchy eye icon and prefab assets stay unchanged.
 
