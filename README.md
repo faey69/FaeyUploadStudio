@@ -83,6 +83,18 @@ With Android support installed, run QueueChecks.Android using -buildTarget Andro
 
 Run the separate graphics check with -batchmode -quit -executeMethod Faey.Uploads.QueueChecks.Capture on a machine with a graphics device. Omit -nographics for this check.
 
+### Deferred idea: Play Mode thumbnail capture
+
+Upload Studio currently captures in Edit Mode. Keep this as the default for fast, predictable batches. Revisit optional Play Mode capture if an avatar needs a runtime pose, expression or outfit state that the Edit Mode preview cannot show. Play Mode can run unrelated scene scripts and may still look different from VRChat.
+
+If implemented, preserve the project's Reload Domain and Reload Scene settings. Test capture with domain reload both enabled and disabled. A cancelled or interrupted capture must leave the queue intact and must never start an upload on its own.
+
+### 今後の検討案：再生モードでのサムネイル撮影
+
+現在は編集モードで撮影します。一括処理の速さと安定性を優先し、今後も編集モードを標準とします。実行時のポーズや表情、衣装の状態を編集モードで再現できない場合に、再生モードでの撮影を選択肢として検討します。再生モードではシーン内のほかのスクリプトも動作し、VRChat 内と見た目が異なる場合があります。
+
+実装する場合は、プロジェクトの Reload Domain と Reload Scene の設定を変更せず、Reload Domain のオンとオフの両方で動作を確認します。撮影をキャンセルした場合や中断した場合は、キューを保持し、勝手にアップロードを開始しないようにします。
+
 ## Acknowledgements
 
 Faey Upload Studio is independently developed by Faey. Two open-source projects informed its design.
