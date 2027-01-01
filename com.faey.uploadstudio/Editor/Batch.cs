@@ -64,9 +64,7 @@ namespace Faey.Uploads
             if (manualId == null && r.Blueprint == "")
             {
                 if (r.needsId) return T("useList");
-                string path = AssetDatabase.GUIDToAssetPath(r.image ?? "");
-                if (!System.IO.File.Exists(path) || !new[] {".png",".jpg",".jpeg"}.Contains(
-                    System.IO.Path.GetExtension(path).ToLowerInvariant())) return T("image");
+                if (!string.IsNullOrEmpty(r.image) && AvatarThumbnail.OverridePath(r.image) == null) return T("image");
             }
             return "";
         }
@@ -181,8 +179,10 @@ namespace Faey.Uploads
                             Q.Store();
                             try
                             {
-                                await Publish(r,data,overrideId != null,target => string.IsNullOrEmpty(data.ID)
-                                    ? Create(builder,target,r,data,cts.Token)
+                                using var thumbnail = string.IsNullOrEmpty(data.ID) ? new AvatarThumbnail(r,Q.background) : null;
+                                cts.Token.ThrowIfCancellationRequested();
+                                await Publish(r,data,overrideId != null,target => thumbnail != null
+                                    ? Create(builder,target,r,data,thumbnail.FileName,cts.Token)
                                     : Update(builder,target,data,cts.Token));
                                 r.status = "success";
                                 r.included = false;
@@ -300,11 +300,10 @@ namespace Faey.Uploads
         // The SDK allocates IDs inside BuildAndUpload. Reserve explicitly so the user's
         // batch agreement can be recorded against the real ID before starting the build.
         static async Task Create(IVRCSdkAvatarBuilderApi builder, GameObject target, Row r,
-            VRCAvatar draft, CancellationToken token)
+            VRCAvatar draft, string path, CancellationToken token)
         {
             var owner = APIUser.CurrentUser;
             if (owner == null || !owner.canPublishAvatars) throw new Exception(T("login"));
-            string path = System.IO.Path.GetFullPath(AssetDatabase.GUIDToAssetPath(r.image));
             var data = await VRCApi.CreateAvatarRecord(draft,null,token);
             if (string.IsNullOrEmpty(data.ID)) throw new Exception(T("unconfirmed"));
             r.createdId = data.ID;

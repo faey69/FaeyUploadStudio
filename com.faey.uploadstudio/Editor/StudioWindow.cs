@@ -15,6 +15,15 @@ namespace Faey.Uploads
         Vector2 scroll;
         bool settings, hot, fetching, shown;
         int generation;
+        Texture2D portrait;
+        Row portraitRow;
+
+        void ClearPortrait()
+        {
+            if (portrait) DestroyImmediate(portrait);
+            portrait = null;
+            portraitRow = null;
+        }
 
         [MenuItem("Tools/Faey/Upload Studio")]
         public static void Open() => GetWindow<StudioWindow>("Faey Upload Studio").minSize = new Vector2(365,380);
@@ -39,6 +48,7 @@ namespace Faey.Uploads
 
         void OnDisable()
         {
+            ClearPortrait();
             EditorApplication.hierarchyChanged -= Resolve;
             EditorApplication.projectChanged -= Resolve;
             EditorApplication.delayCall -= Resolve;
@@ -90,7 +100,8 @@ namespace Faey.Uploads
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     if (GUILayout.Button(T("scan"))) Added(Q.Append(UploadQueue.SceneAvatars()));
-                    if (GUILayout.Button(T("sort"))) Q.Sort();
+                    using (new EditorGUI.DisabledScope(!Q.HasSceneAvatar))
+                        if (GUILayout.Button(new GUIContent(T("sort"),T("sort.tooltip")))) Q.Sort();
                 }
                 settings = EditorGUILayout.Foldout(settings,T("settings"),true);
                 if (settings) Settings();
@@ -123,7 +134,13 @@ namespace Faey.Uploads
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
             Q.delay = EditorGUILayout.IntSlider(T("delay"),Q.delay,0,300);
-            Q.retries = EditorGUILayout.IntSlider(T("retries"),Q.retries,0,3);
+            Q.retries = EditorGUILayout.IntSlider(new GUIContent(T("retries"),T("retries.tooltip")),Q.retries,0,3);
+            var color = EditorGUILayout.ColorField(new GUIContent(T("capture.background")),Q.background,true,false,false);
+            if (color != Q.background)
+            {
+                Q.background = color;
+                ClearPortrait();
+            }
             Q.hide = EditorGUILayout.ToggleLeft(T("hide"),Q.hide);
             Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
             GUILayout.Label(T("hook"),EditorStyles.wordWrappedLabel);
@@ -209,9 +226,7 @@ namespace Faey.Uploads
             else
             {
                 EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
-                var texture = A.LoadAssetAtPath<Texture2D>(A.GUIDToAssetPath(r.image ?? ""));
-                var next = EditorGUILayout.ObjectField(T("thumbnail"),texture,typeof(Texture2D),false);
-                if (texture != next) r.image = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
+                ThumbnailControls(r);
             }
             if (!string.IsNullOrEmpty(r.error))
             {
@@ -235,7 +250,45 @@ namespace Faey.Uploads
             int i = Q.rows.IndexOf(r);
             if (GUILayout.Button("▲",GUILayout.Width(28)) && i > 0) Move(r,i-1);
             if (GUILayout.Button("▼",GUILayout.Width(28)) && i+1 < Q.rows.Count) Move(r,i+1);
-            if (GUILayout.Button(T("remove")) && (!r.needsId || EditorUtility.DisplayDialog(r.label,T("forget"),T("remove"),T("cancel")))) { r.DisposePreview(); Q.rows.Remove(r); Q.Store(); }
+            if (GUILayout.Button(T("remove")) && (!r.needsId || EditorUtility.DisplayDialog(r.label,T("forget"),T("remove"),T("cancel"))))
+            {
+                if (portraitRow == r) ClearPortrait();
+                r.DisposePreview();
+                Q.rows.Remove(r);
+                Q.Store();
+            }
+        }
+
+        void ThumbnailControls(Row r)
+        {
+            var texture = A.LoadAssetAtPath<Texture2D>(A.GUIDToAssetPath(r.image ?? ""));
+            var next = EditorGUILayout.ObjectField(T("thumbnail"),texture,typeof(Texture2D),false);
+            if (texture != next)
+            {
+                r.image = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
+                ClearPortrait();
+            }
+            if (!string.IsNullOrEmpty(r.image))
+            {
+                if (AvatarThumbnail.OverridePath(r.image) == null) EditorGUILayout.HelpBox(T("image"),MessageType.Error);
+                if (GUILayout.Button(T("capture.reset"))) r.image = "";
+                return;
+            }
+            if (GUILayout.Button(T("capture.preview")))
+            {
+                ClearPortrait();
+                try
+                {
+                    portrait = AvatarThumbnail.Render(r.source,Q.background);
+                    portraitRow = r;
+                }
+                catch (Exception e) { Batch.Message = e.Message; }
+            }
+            if (portrait && portraitRow == r)
+            {
+                var rect = GUILayoutUtility.GetRect(0,180,GUILayout.ExpandWidth(true));
+                GUI.DrawTexture(rect,portrait,ScaleMode.ScaleToFit);
+            }
         }
 
         static void Move(Row r,int index)
