@@ -110,8 +110,8 @@ namespace Faey.Uploads
                 {
                     GUILayout.Label(T("queue",Q.rows.Count),EditorStyles.boldLabel);
                     using (new EditorGUI.DisabledScope(fetching))
-                        if (GUILayout.Button(T("fetch"))) Fetch();
-                    if (GUILayout.Button(T("check")))
+                        if (GUILayout.Button(new GUIContent(T("fetch"),T("fetch.tooltip")))) Fetch();
+                    if (GUILayout.Button(new GUIContent(T("check"),T("check.tooltip"))))
                     {
                         Resolve();
                         foreach (var row in Q.rows.Where(x => x.included))
@@ -155,6 +155,15 @@ namespace Faey.Uploads
             Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
             GUILayout.Label(T("hook"),EditorStyles.wordWrappedLabel);
             Batch.Hook = EditorGUILayout.PasswordField(Batch.Hook).Trim();
+            using var footer = new EditorGUILayout.HorizontalScope();
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button(new GUIContent(T("reset"),T("reset.tooltip")),EditorStyles.miniButton,GUILayout.Width(80)) &&
+                (Batch.Hook.Length == 0 || EditorUtility.DisplayDialog(T("settings"),T("reset.confirm"),T("reset"),T("cancel"))))
+            {
+                GUI.FocusControl(null);
+                Q.ResetSettings();
+                ClearPortrait();
+            }
         }
 
         void Added(int count)

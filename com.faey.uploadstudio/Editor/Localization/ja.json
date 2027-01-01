@@ -7,9 +7,14 @@
     {"key":"upload.scan","value":"シーンを検索"},
     {"key":"upload.sort","value":"ヒエラルキー順に並べ替え"},
     {"key":"upload.settings","value":"設定"},
+    {"key":"upload.reset","value":"リセット"},
+    {"key":"upload.reset.tooltip","value":"設定を初期値に戻し、Webhook をクリアします。キュー、フォルダー、言語は変更しません。"},
+    {"key":"upload.reset.confirm","value":"設定を初期値に戻し、Webhook の URL をクリアしますか？通知を受け取るには URL の再入力が必要です。"},
     {"key":"upload.queue","value":"キュー（{0}）"},
     {"key":"upload.fetch","value":"情報を取得"},
+    {"key":"upload.fetch.tooltip","value":"キュー内の Blueprint ID があるすべてのアバターの名前とサムネイルを VRChat から再取得します。"},
     {"key":"upload.check","value":"事前チェック"},
+    {"key":"upload.check.tooltip","value":"選択したアバターの参照元、ディスクリプター、スクリプトの欠落、ID の重複、サムネイルファイルの不備をローカルで確認します。アップロードは行いません。"},
     {"key":"upload.delay","value":"待機時間（秒）"},
     {"key":"upload.retries","value":"アップロード再試行回数"},
     {"key":"upload.hide","value":"アップロード成功後にシーンのアバターを非アクティブにする"},
@@ -73,7 +78,7 @@
     {"key":"upload.capture.scene","value":"サムネイルにシーンビューの背景を使用する"},
     {"key":"upload.capture.background","value":"サムネイルの背景色"},
     {"key":"upload.capture.reset","value":"自動撮影に戻す"},
-    {"key":"upload.capture.preview","value":"全身サムネイルをプレビュー"},
+    {"key":"upload.capture.preview","value":"サムネイルをプレビュー"},
     {"key":"upload.capture.graphics","value":"自動撮影にはグラフィックスデバイスが必要です。PNG または JPEG を指定してください。"},
     {"key":"upload.capture.empty","value":"表示できるメッシュがありません。アバターを確認するか、PNG または JPEG を指定してください。"}
   ]
