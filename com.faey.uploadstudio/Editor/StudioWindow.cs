@@ -1,0 +1,318 @@
+using System;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using VRC.Core;
+using VRC.SDKBase.Editor.Api;
+using A = UnityEditor.AssetDatabase;
+using static Faey.Uploads.L10n;
+
+namespace Faey.Uploads
+{
+    public class StudioWindow : EditorWindow
+    {
+        static UploadQueue Q => UploadQueue.instance;
+        Vector2 scroll;
+        bool settings, hot, fetching, shown;
+        int generation;
+
+        [MenuItem("Tools/Faey/Upload Studio")]
+        public static void Open() => GetWindow<StudioWindow>("Faey Upload Studio").minSize = new Vector2(365,380);
+
+        void OnEnable()
+        {
+            EditorApplication.hierarchyChanged += Resolve;
+            EditorApplication.projectChanged += Resolve;
+            EditorApplication.delayCall += Resolve;
+            if (!Batch.Busy)
+                foreach (var row in Q.rows)
+                    if (row.status is "running" or "waiting" or "review")
+                    { row.status = "interrupted"; row.included = false; }
+        }
+
+        void Resolve()
+        {
+            if (!this) return;
+            foreach (var row in Q.rows) row.Resolve();
+            Repaint();
+        }
+
+        void OnDisable()
+        {
+            EditorApplication.hierarchyChanged -= Resolve;
+            EditorApplication.projectChanged -= Resolve;
+            EditorApplication.delayCall -= Resolve;
+            generation++;
+            fetching = false;
+            foreach (var row in Q.rows) row.DisposePreview();
+            Q.Store();
+        }
+
+        void OnInspectorUpdate() => Repaint();
+        void OnLostFocus() => hot = false;
+        void OnGUI()
+        {
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
+            {
+                GUILayout.Label("Faey Upload Studio",EditorStyles.boldLabel);
+                GUILayout.FlexibleSpace();
+                Selector();
+            }
+            if (Batch.ShowResults && !settings && !Batch.Busy && !shown)
+            {
+                scroll = Vector2.zero;
+                shown = true;
+            }
+            if (Batch.Busy) shown = false;
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            EditorGUI.BeginChangeCheck();
+            using (new EditorGUI.DisabledScope(Batch.Busy))
+            {
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    GUILayout.Label(T("folder"),EditorStyles.boldLabel);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        var old = A.LoadAssetAtPath<DefaultAsset>(Q.Path);
+                        var next = EditorGUILayout.ObjectField(old,typeof(DefaultAsset),false);
+                        if (next != old)
+                        {
+                            if (!next || UploadQueue.Folder(A.GetAssetPath(next)))
+                                Q.folder = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
+                            else Batch.Message = T("invalid");
+                        }
+                        using (new EditorGUI.DisabledScope(!UploadQueue.Folder(Q.Path)))
+                            if (GUILayout.Button(T("refresh"),GUILayout.ExpandWidth(false))) Added(Q.Refresh());
+                    }
+                    GUILayout.Label(T("append"),EditorStyles.wordWrappedMiniLabel);
+                }
+                Drop();
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(T("scan"))) Added(Q.Append(UploadQueue.SceneAvatars()));
+                    if (GUILayout.Button(T("sort"))) Q.Sort();
+                }
+                settings = EditorGUILayout.Foldout(settings,T("settings"),true);
+                if (settings) Settings();
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Label(T("queue",Q.rows.Count),EditorStyles.boldLabel);
+                    using (new EditorGUI.DisabledScope(fetching))
+                        if (GUILayout.Button(T("fetch"))) Fetch();
+                    if (GUILayout.Button(T("check")))
+                    {
+                        Resolve();
+                        foreach (var row in Q.rows.Where(x => x.included))
+                        {
+                            row.error = Batch.Check(row);
+                            row.status = row.error == "" ? "ready" : "failed";
+                        }
+                        Q.Store();
+                    }
+                }
+                if (!Batch.Busy && Q.rows.Any(r => r.needsId)) Results();
+                foreach (var r in Q.rows.ToArray()) DrawRow(r);
+            }
+            if (EditorGUI.EndChangeCheck()) Q.Store();
+            EditorGUILayout.EndScrollView();
+            if (!string.IsNullOrEmpty(Batch.Message)) EditorGUILayout.HelpBox(Batch.Message,MessageType.Info);
+            Footer();
+        }
+
+        void Settings()
+        {
+            using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            Q.delay = EditorGUILayout.IntSlider(T("delay"),Q.delay,0,300);
+            Q.retries = EditorGUILayout.IntSlider(T("retries"),Q.retries,0,3);
+            Q.hide = EditorGUILayout.ToggleLeft(T("hide"),Q.hide);
+            Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
+            GUILayout.Label(T("hook"),EditorStyles.wordWrappedLabel);
+            Batch.Hook = EditorGUILayout.PasswordField(Batch.Hook).Trim();
+        }
+
+        void Added(int count)
+        {
+            Batch.Message = T("added",count);
+            if (count > 0) Fetch();
+        }
+
+        async void Fetch()
+        {
+            if (APIUser.CurrentUser == null) { Batch.Message = T("login"); return; }
+            int stamp = ++generation;
+            fetching = true;
+            int failures = 0;
+            foreach (var r in Q.rows.ToArray())
+            {
+                if (stamp != generation || Batch.Busy) break;
+                string id = r.Blueprint;
+                if (id == "") continue;
+                try
+                {
+                    var data = await VRCApi.GetAvatar(id,true);
+                    if (stamp != generation || r.Blueprint != id) continue;
+                    r.remote = data.Name;
+                    r.remoteId = id;
+                    r.DisposePreview();
+                    if (string.IsNullOrEmpty(data.ThumbnailImageUrl)) continue;
+                    var image = await VRCApi.GetImage(data.ThumbnailImageUrl);
+                    if (stamp == generation && Q.rows.Contains(r) && r.Blueprint == id) r.preview = image;
+                    else DestroyImmediate(image);
+                }
+                catch { failures++; }
+            }
+            if (stamp != generation) return;
+            fetching = false;
+            if (failures > 0) Batch.Message = T("fetchError",failures);
+            Q.Store();
+        }
+
+        void DrawRow(Row r)
+        {
+            using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            string id = r.Blueprint;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                r.included = GUILayout.Toggle(r.included,"",GUILayout.Width(17));
+                if (r.preview && id == r.remoteId) GUILayout.Label(r.preview,GUILayout.Width(52),GUILayout.Height(39));
+                using var names = new EditorGUILayout.VerticalScope();
+                GUILayout.Label(r.source ? r.source.name : r.label,EditorStyles.boldLabel);
+                if (id.Length > 0 && r.remoteId == id) GUILayout.Label(r.remote,EditorStyles.wordWrappedLabel);
+                double seconds = r.status == "running" ? Batch.Now - Batch.Started : r.seconds;
+                GUILayout.Label(T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
+                    (r.attempt > 0 ? "   ×" + r.attempt : ""),EditorStyles.miniLabel);
+            }
+            if (!r.source) EditorGUILayout.HelpBox(T("missing"),MessageType.Warning);
+            else if (id.Length > 0)
+            {
+                EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(17));
+                if (Q.Duplicate(r)) EditorGUILayout.HelpBox(T("duplicate"),MessageType.Error);
+            }
+            else if (r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
+            else
+            {
+                EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
+                var texture = A.LoadAssetAtPath<Texture2D>(A.GUIDToAssetPath(r.image ?? ""));
+                var next = EditorGUILayout.ObjectField(T("thumbnail"),texture,typeof(Texture2D),false);
+                if (texture != next) r.image = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
+            }
+            if (!string.IsNullOrEmpty(r.error))
+            {
+                EditorGUILayout.HelpBox(r.error.Split('\n')[0], MessageType.Error);
+                if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = r.error;
+            }
+            using var actions = new EditorGUILayout.HorizontalScope();
+            if (GUILayout.Button(T("locate")) && r.source)
+            {
+                Selection.activeObject = r.problem ? r.problem : r.source;
+                EditorGUIUtility.PingObject(Selection.activeObject);
+            }
+            if (id != "" && GUILayout.Button(T("detach")) &&
+                EditorUtility.DisplayDialog(T("detach"),T("detachAsk",r.source.name,id),T("detach"),T("cancel")))
+            {
+                Batch.SetId(r.source,"");
+                r.DisposePreview();
+                r.remoteId = r.error = "";
+                r.status = "ready";
+            }
+            int i = Q.rows.IndexOf(r);
+            if (GUILayout.Button("▲",GUILayout.Width(28)) && i > 0) Move(r,i-1);
+            if (GUILayout.Button("▼",GUILayout.Width(28)) && i+1 < Q.rows.Count) Move(r,i+1);
+            if (GUILayout.Button(T("remove")) && (!r.needsId || EditorUtility.DisplayDialog(r.label,T("forget"),T("remove"),T("cancel")))) { r.DisposePreview(); Q.rows.Remove(r); Q.Store(); }
+        }
+
+        static void Move(Row r,int index)
+        {
+            Q.rows.Remove(r);
+            Q.rows.Insert(index,r);
+            Q.Store();
+        }
+
+        void StartBatch(Row manual)
+        {
+            generation++;
+            fetching = false;
+            Q.Store();
+            EditorApplication.delayCall += () => Batch.Run(manual);
+        }
+
+        void Results()
+        {
+            using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            var items = Q.rows.Where(r => r.needsId).ToArray();
+            Batch.ShowResults = EditorGUILayout.Foldout(Batch.ShowResults,T("results",items.Length),true);
+            if (!Batch.ShowResults) return;
+            GUILayout.Label(T("manual"),EditorStyles.wordWrappedLabel);
+            foreach (var r in items)
+            {
+                using var item = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+                GUILayout.Label(r.label,EditorStyles.boldLabel);
+                if (!string.IsNullOrEmpty(r.createdId))
+                    EditorGUILayout.SelectableLabel(r.createdId,EditorStyles.miniLabel,GUILayout.Height(18));
+                GUILayout.Label(T("existing"));
+                r.manualId = EditorGUILayout.TextField(r.manualId ?? "").Trim();
+                if (r.source && EditorUtility.IsPersistent(r.source))
+                    r.writeBack = EditorGUILayout.ToggleLeft(T("write"),r.writeBack);
+                using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 ||
+                    EditorApplication.isPlayingOrWillChangePlaymode);
+                if (GUILayout.Button(T("upload")) && EditorUtility.DisplayDialog(r.label,
+                    T("replace",r.manualId) + (r.writeBack ? "\n" + T("write") : ""),T("upload"),T("cancel")))
+                    StartBatch(r);
+            }
+        }
+
+        void Footer()
+        {
+            int count = Q.rows.Count(r => r.included);
+            if (!Batch.Busy)
+            {
+                using var disabled = new EditorGUI.DisabledScope(count == 0 || EditorApplication.isPlayingOrWillChangePlaymode);
+                bool fresh = Q.rows.Any(r => r.included && r.source && r.Blueprint == "" && !r.needsId);
+                if (fresh) EditorGUILayout.HelpBox(T("warning"),MessageType.Warning);
+                if (GUILayout.Button(T("start",count),GUILayout.Height(30)) &&
+                    (!fresh || EditorUtility.DisplayDialog("Faey Upload Studio",T("warning"),T("continue"),T("cancel"))))
+                    StartBatch(null);
+                return;
+            }
+            if (Batch.Active != null) GUILayout.Label(Batch.Active.label + " · " + T(Batch.Active.status));
+            using var line = new EditorGUILayout.HorizontalScope();
+            if (Batch.Until > Batch.Now && GUILayout.Button(T("now",(int)Math.Ceiling(Batch.Until-Batch.Now)))) Batch.Until = 0;
+            if (GUILayout.Button(T("skip"))) Batch.Skip(false);
+            if (GUILayout.Button(T("stop"))) Batch.Skip(true);
+        }
+
+        void Drop()
+        {
+            var style = new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter,wordWrap = true };
+            var hint = new GUIContent(T("hint"));
+            float h = Mathf.Max(58,38+style.CalcHeight(hint,Mathf.Max(1,position.width-60)));
+            var area = GUILayoutUtility.GetRect(0,h,GUILayout.ExpandWidth(true));
+            var e = Event.current;
+            if (!area.Contains(e.mousePosition) || !GUI.enabled || e.type is EventType.DragExited or EventType.MouseLeaveWindow ||
+                e.keyCode == KeyCode.Escape || DragAndDrop.objectReferences.Length == 0) hot = false;
+            if (GUI.enabled && area.Contains(e.mousePosition) && e.type is EventType.DragUpdated or EventType.DragPerform)
+            {
+                var refs = DragAndDrop.objectReferences;
+                hot = refs.Length > 0 && refs.All(o => UploadQueue.Valid(o as GameObject));
+                DragAndDrop.visualMode = hot ? DragAndDropVisualMode.Copy : DragAndDropVisualMode.Rejected;
+                if (hot && e.type == EventType.DragPerform)
+                {
+                    DragAndDrop.AcceptDrag();
+                    hot = false;
+                    Added(Q.Append(refs.Cast<GameObject>()));
+                }
+                e.Use();
+                Repaint();
+            }
+            if (e.type != EventType.Repaint) return;
+            var blue = new Color(.13f,.60f,.96f);
+            int w = hot ? 3 : 2;
+            EditorGUI.DrawRect(area,new Color(blue.r,blue.g,blue.b,hot ? .34f : .16f));
+            foreach (float y in new[] {area.y,area.yMax-w}) EditorGUI.DrawRect(new Rect(area.x,y,area.width,w),blue);
+            foreach (float x in new[] {area.x,area.xMax-w}) EditorGUI.DrawRect(new Rect(x,area.y,w,area.height),blue);
+            GUI.Label(new Rect(area.x,area.y+5,area.width,24),T(hot ? "release" : "drop"),
+                new GUIStyle(EditorStyles.boldLabel) { alignment = TextAnchor.MiddleCenter,fontSize = 14 });
+            GUI.Label(new Rect(area.x+6,area.y+28,area.width-12,h-32),hint,style);
+        }
+    }
+}

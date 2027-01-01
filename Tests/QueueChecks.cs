@@ -1,0 +1,135 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using VRC.SDKBase.Editor.Api;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using VRC.SDK3.Avatars.Components;
+using VRC.Core;
+using A = UnityEditor.AssetDatabase;
+
+namespace Faey.Uploads
+{
+    // Copy into the package Editor folder only in a disposable test project.
+    public static class QueueChecks
+    {
+        static void Check(bool ok, string what)
+        {
+            if (!ok) throw new Exception(what);
+        }
+
+        public static void Run()
+        {
+            Check(Application.isBatchMode && Application.dataPath.Contains("FaeyUploadCheck"), "Use a temporary test project");
+            string root = "Assets/Test" + Guid.NewGuid().ToString("N");
+            var q = UploadQueue.instance;
+            q.rows.Clear();
+            q.folder = A.CreateFolder("Assets", root.Substring(7));
+            A.CreateFolder(root, "Sub");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var a = new GameObject("A");
+            PrefabUtility.SaveAsPrefabAsset(a, root + "/Plain.prefab");
+            a.AddComponent<VRCAvatarDescriptor>();
+            if (!a.GetComponent<PipelineManager>()) a.AddComponent<PipelineManager>();
+            var b = UnityEngine.Object.Instantiate(a);
+            b.SetActive(false);
+            EditorSceneManager.SaveScene(scene, root + "/Scene.unity");
+            GameObject Make(string name) => PrefabUtility.SaveAsPrefabAsset(a, root + "/" + name + ".prefab");
+            var z = Make("Z");
+            Make("Sub/Child");
+            Check(q.Append(new[] { b, z, a, z }) == 3, "Mixed selection");
+            q.rows[1].included = false;
+            q.rows[1].status = "success";
+            var keys = q.rows.Select(r => r.key).ToArray();
+            Make("B");
+            Make("A");
+            Check(q.Refresh() == 2 && q.rows[3].label == "A" && q.rows[4].label == "B", "Append order");
+            Check(q.rows.Take(3).Select(r => r.key).SequenceEqual(keys), "Prefix");
+            Check(A.MoveAsset(root + "/Z.prefab", root + "/Moved.prefab") == "", "Move");
+            Check(q.Refresh() == 0 && !q.rows[1].included && q.rows[1].status == "success", "Idempotence");
+            Check(q.Refresh() == 0, "Ignore subfolders");
+            Check(q.Append(UploadQueue.SceneAvatars()) == 0, "Scene scan");
+            q.Sort();
+            Check(q.rows[0].source == a && q.rows[1].source == b, "Hierarchy");
+            a.GetComponent<PipelineManager>().blueprintId = b.GetComponent<PipelineManager>().blueprintId = "avtr_test";
+            Check(q.Duplicate(q.rows[0]), "Duplicate");
+            Batch.SetId(a,"");
+            Check(!q.Duplicate(q.rows[0]) && q.rows[0].Blueprint == "", "Detach scene");
+            Batch.SetId(z,"avtr_test");
+            Check(q.Duplicate(q.rows[1]), "Assign prefab");
+            Batch.SetId(z,"");
+            Check(!q.Duplicate(q.rows[1]), "Detach prefab");
+            Check(Batch.Retry(3,3,"avtr_test",new Exception()) && !Batch.Retry(4,9,"avtr_test",new Exception()) &&
+                !Batch.Retry(1,3,"",new Exception()) && !Batch.Retry(1,3,"avtr_test",new OperationCanceledException()),"Retry limits");
+            var agreement = typeof(VRC.SDKBase.VRCCopyrightAgreement).GetMethod("Agree",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Check(agreement?.ReturnType == typeof(Task<bool>) && agreement.GetParameters().Single().ParameterType == typeof(string),
+                "SDK consent signature");
+            var prefab = q.rows[2];
+            var data = new VRCAvatar { ID = "avtr_12345678-1234-1234-1234-123456789012" };
+            prefab.manualId = data.ID;
+            Check(Batch.Check(prefab,"wrong") != "" && Batch.Check(prefab,data.ID) == "", "Manual ID");
+            GameObject temp = null;
+            Task Fake(GameObject g)
+            {
+                temp = g;
+                Check(g.GetComponent<PipelineManager>().blueprintId == data.ID, "Instance ID");
+                return Task.CompletedTask;
+            }
+            Batch.Publish(prefab,data,true,Fake).GetAwaiter().GetResult();
+            Check(!temp && prefab.Blueprint == "", "Temporary ID only");
+            prefab.writeBack = true;
+            try
+            {
+                Batch.Publish(prefab,data,true,g => { temp = g; throw new OperationCanceledException(); }).GetAwaiter().GetResult();
+                Check(false,"Expected cancellation");
+            }
+            catch (OperationCanceledException) { Check(!temp && prefab.Blueprint == "", "Cancelled"); }
+            Batch.Publish(prefab,data,true,Fake).GetAwaiter().GetResult();
+            Check(prefab.Blueprint == data.ID, "Persist ID");
+            Batch.SetId(prefab.source,"");
+            var sceneRow = q.rows[1];
+            Batch.SetId(b,"");
+            Batch.Publish(sceneRow,new VRCAvatar(),false,g => Task.CompletedTask).GetAwaiter().GetResult();
+            Check(!b.activeSelf && sceneRow.needsId && !sceneRow.included, "New avatar history");
+            Batch.Publish(sceneRow,data,true,Fake).GetAwaiter().GetResult();
+            Check(!b.activeSelf && sceneRow.Blueprint == data.ID,"Manual scene upload");
+            var catalog = L10n.Load("en");
+            Check(catalog.Count > 45, "English");
+            foreach (string code in new[] { "en","ja","zh","ko" })
+            {
+                var other = L10n.Load(code);
+                Check(other.Count == catalog.Count, code);
+                foreach (var pair in catalog)
+                {
+                    string value = other[pair.Key];
+                    Check(!string.IsNullOrWhiteSpace(value),pair.Key);
+                    string.Format(value,1,2,3,4);
+                    for (int n = 0; n < 4; n++)
+                        Check(value.Contains("{" + n + "}") == pair.Value.Contains("{" + n + "}"),pair.Key);
+                }
+            }
+            var broken = Make("Broken");
+            string file = A.GetAssetPath(broken);
+            var text = System.IO.File.ReadAllText(file);
+            var script = new System.Text.RegularExpressions.Regex(@"m_Script: \{fileID: [^}]+\}");
+            System.IO.File.WriteAllText(file, script.Replace(text,
+                "m_Script: {fileID: 11500000, guid: 88888888888888888888888888888888, type: 3}",1));
+            A.ImportAsset(file,ImportAssetOptions.ForceUpdate);
+            Check(UploadQueue.Missing(A.LoadAssetAtPath<GameObject>(file)), "Missing script");
+            A.MoveAsset(file,root + "/Sub/Broken.prefab");
+            q.Store();
+            Debug.Log("QUEUE PASS");
+        }
+
+        public static void Reload()
+        {
+            var q = UploadQueue.instance;
+            Check(q.rows[1].needsId && q.rows[2].manualId.StartsWith("avtr_") && q.rows.Count == 5 && !q.rows[2].included && q.rows[2].status == "success", "Persistence");
+            EditorSceneManager.OpenScene(q.Path + "/Scene.unity");
+            Check(q.rows.All(r => r.Resolve()) && q.Refresh() == 0, "Resolve");
+            Debug.Log("RELOAD PASS");
+        }
+    }
+}
