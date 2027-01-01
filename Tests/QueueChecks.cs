@@ -114,6 +114,25 @@ namespace Faey.Uploads
                 !Batch.Confirmed(null,null,null) && !Batch.Confirmed("",data.ID,null) &&
                 !Batch.Confirmed(null,data.ID,"other") && !Batch.Confirmed(data.ID,"other","other"),
                 "SDK success must match the assigned and requested IDs");
+            var seller = new VRCAvatar { ID = data.ID, AuthorId = "test", Lock = true };
+            try
+            {
+                Batch.VerifyDestination(seller,data.ID,"test");
+                Check(false,"Marketplace uploads require the SDK seller flow");
+            }
+            catch (Batch.SellerException) { }
+            seller.Lock = false;
+            Batch.VerifyDestination(seller,data.ID,"test");
+            Check(!Batch.Retry(1,3,data.ID,new VRC.SDKBase.Editor.ValidationException("invalid")) &&
+                !Batch.Retry(1,3,data.ID,new VRC.SDKBase.Editor.BuildBlockedException("blocked")),
+                "Do not retry validation failures or blocked builds");
+            q.platforms = Platforms.PC | Platforms.Android;
+            var targets = Targets.Selected(q.platforms | Platforms.IOS);
+            Check(targets.SequenceEqual(new[] { BuildTarget.StandaloneWindows64, BuildTarget.Android, BuildTarget.iOS })
+                && Targets.Issue(Platforms.None) != "" && Targets.Selected(Platforms.Android).Single() == BuildTarget.Android,
+                "Target selection and PC-first ordering");
+            var plan = new PlatformPlan { owner = "test", targets = targets, keys = new[] { prefab.key } };
+            plan.items.Add(new PlatformPlan.Item(prefab,""));
             GameObject created = null;
             Batch.Publish(prefab,new VRCAvatar(),false,g =>
             {
@@ -134,9 +153,20 @@ namespace Faey.Uploads
                 Check(g.GetComponent<PipelineManager>().blueprintId == data.ID, "Instance ID");
                 return Task.CompletedTask;
             }
+            plan.items[0].Advance(prefab,false);
+            plan.index++;
+            var restored = JsonUtility.FromJson<PlatformPlan>(JsonUtility.ToJson(plan));
+            Check(restored.items.Single().Matches(prefab) && restored.items.Single().destination == data.ID &&
+                restored.Valid("test",BuildTarget.Android) && !restored.Valid("other",BuildTarget.Android) &&
+                !restored.Valid("test",BuildTarget.iOS), "Resume only reviewed destination, platform and user");
+            Batch.Publish(prefab,data,false,Fake,false,true).GetAwaiter().GetResult();
+            Check(!temp && prefab.Blueprint == "", "Additional platform reuses ID without writing to asset");
             Batch.Publish(prefab,data,true,Fake).GetAwaiter().GetResult();
             Check(!temp && prefab.Blueprint == "", "Temporary ID only");
             prefab.writeBack = true;
+            Check(!restored.items.Single().Matches(prefab),"Changed write-back invalidates plan");
+            Batch.Publish(prefab,data,true,Fake,false).GetAwaiter().GetResult();
+            Check(prefab.Blueprint == "", "Write back only after final target");
             try
             {
                 Batch.Publish(prefab,data,true,g => { temp = g; throw new OperationCanceledException(); }).GetAwaiter().GetResult();
@@ -215,6 +245,7 @@ namespace Faey.Uploads
         {
             var q = UploadQueue.instance;
             Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
+            Check(q.platforms == (Platforms.PC | Platforms.Android),"Platforms persist");
             Check(q.SceneBackground && q.background == Color.red,"Scene preference persisted");
             q.SceneBackground = false;
             Check(q.SolidBackground == Color.red,"Switch back to custom color");
@@ -230,11 +261,21 @@ namespace Faey.Uploads
             q.hide = true;
             Batch.Hook = "test";
             q.ResetSettings();
+            Check(q.platforms == Targets.Flag(EditorUserBuildSettings.activeBuildTarget),"Default to current target");
             Check(q.delay == 5 && q.retries == 3 && q.beep && !q.hide && Batch.Hook == "", "Restore upload defaults");
             Check(q.SceneBackground && q.background == new Color(.35f,.43f,.56f,1f), "Restore thumbnail defaults");
             Check(q.folder == folder && q.rows.SequenceEqual(order) && JsonUtility.ToJson(q.rows[2]) == rows,
                 "Reset preserves folder, queue order, selection and saved IDs");
             Debug.Log("RELOAD PASS");
+        }
+
+        public static void Android()
+        {
+            Check(EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android &&
+                Targets.Installed(BuildTarget.Android) && Targets.Installed(BuildTarget.StandaloneWindows64),
+                "Mobile and desktop build support");
+            Run();
+            Debug.Log("ANDROID PASS");
         }
 
         // Run with a graphics device, without -nographics.
