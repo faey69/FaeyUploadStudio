@@ -1,7 +1,13 @@
 {
   "entries": [
     {"key":"upload.platform.title","value":"Target Platforms"},
-    {"key":"upload.platform.tooltip","value":"Applies to the entire queue and manual uploads. Switching platforms can take several minutes."},
+    {"key":"upload.platform.allowed","value":"Allowed Platforms"},
+    {"key":"upload.platform.hint","value":"Expand a row to choose which platforms that avatar allows."},
+    {"key":"upload.platform.noMatch","value":"No matching platform. Enable a target both here and in Target Platforms."},
+    {"key":"upload.platform.excluded","value":"No matching platform"},
+    {"key":"upload.platform.return","value":"Return to original platform after upload"},
+    {"key":"upload.platform.return.tooltip","value":"Turn off to stay on the last target and avoid another reimport."},
+    {"key":"upload.platform.tooltip","value":"Only platforms selected both for this batch and for the avatar will upload."},
     {"key":"upload.platform.none","value":"Select at least one platform."},
     {"key":"upload.platform.missing","value":"Install {0} build support in Unity Hub or deselect it."},
     {"key":"upload.platform.done","value":"Uploaded to {0}"},

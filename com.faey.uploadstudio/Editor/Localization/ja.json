@@ -1,7 +1,13 @@
 {
   "entries": [
     {"key":"upload.platform.title","value":"対象プラットフォーム"},
-    {"key":"upload.platform.tooltip","value":"キュー全体と個別アップロードに適用します。切り替えには数分かかる場合があります。"},
+    {"key":"upload.platform.allowed","value":"許可するプラットフォーム"},
+    {"key":"upload.platform.hint","value":"各行を展開すると、アバターごとに許可するプラットフォームを選べます。"},
+    {"key":"upload.platform.noMatch","value":"対象がありません。この行と「対象プラットフォーム」の両方で同じ項目を選択してください。"},
+    {"key":"upload.platform.excluded","value":"対象なし"},
+    {"key":"upload.platform.return","value":"アップロード後に元のプラットフォームに戻す"},
+    {"key":"upload.platform.return.tooltip","value":"オフにすると、最後のプラットフォームのままになり、再インポートを省けます。"},
+    {"key":"upload.platform.tooltip","value":"キューとアバターの両方で選択したプラットフォームにのみアップロードします。"},
     {"key":"upload.platform.none","value":"プラットフォームを1つ以上選択してください。"},
     {"key":"upload.platform.missing","value":"Unity Hub で {0} のビルドサポートを追加するか、選択を解除してください。"},
     {"key":"upload.platform.done","value":"アップロード済み：{0}"},

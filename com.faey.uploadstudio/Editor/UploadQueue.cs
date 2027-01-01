@@ -20,6 +20,7 @@ namespace Faey.Uploads
         public bool included = true;
         public double seconds;
         public Platforms completed;
+        public Platforms allowed = Platforms.Unset;
         public int attempt;
         public string status = "ready";
         [NonSerialized] public bool expanded;
@@ -60,7 +61,18 @@ namespace Faey.Uploads
             get => selection < 0 ? Targets.Flag(EditorUserBuildSettings.activeBuildTarget) : (Platforms)selection;
             set => selection = (int)value;
         }
-        public bool hide, beep = true;
+        public bool hide, beep = true, restoreTarget = true;
+
+        public void InitializeTargets()
+        {
+            bool changed = false;
+            foreach (var row in rows.Where(r => r.allowed == Platforms.Unset))
+            {
+                row.allowed = Targets.Flag(EditorUserBuildSettings.activeBuildTarget);
+                changed = true;
+            }
+            if (changed) Store();
+        }
         static readonly Color PreviousDefault = new Color(.35f,.43f,.56f,1f);
         public Color background = PreviousDefault;
         enum BackgroundMode { Unset, Scene, Solid }
@@ -85,6 +97,7 @@ namespace Faey.Uploads
             background = PreviousDefault;
             SceneBackground = true;
             hide = false;
+            restoreTarget = true;
             beep = true;
             Batch.Hook = "";
             Store();
@@ -110,7 +123,8 @@ namespace Faey.Uploads
             {
                 var id = GlobalObjectId.GetGlobalObjectIdSlow(g);
                 if (id.targetObjectId == 0 || !keys.Add(id.ToString())) continue;
-                rows.Add(new Row { key = id.ToString(), source = g, label = g.name });
+                rows.Add(new Row { key = id.ToString(), source = g, label = g.name,
+                    allowed = Targets.Flag(EditorUserBuildSettings.activeBuildTarget) });
             }
             Store();
             return rows.Count - before;

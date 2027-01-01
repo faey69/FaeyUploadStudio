@@ -35,9 +35,9 @@ The camera frames visible meshes and accessories on an isolated copy, even for a
 
 ## Target platforms
 
-Select **PC**, **Android (Quest)** and/or **iOS**. The current Unity target is the default. The selection is saved for the queue and individual uploads. Install missing build support through Unity Hub. Check compatibility and any SDK platform overrides for each avatar before starting.
+Select **PC**, **Android (Quest)** and/or **iOS**. Expand a row to choose its **Allowed Platforms**. Only platforms checked both in **Target Platforms** and on that avatar are uploaded. Both start with the active Unity target. The choices are saved per project and apply to manual uploads too. For example, with PC and Android selected for the batch, a PC-only avatar uploads once and an avatar allowing both uploads twice using the same ID. Install missing build support through Unity Hub. Check compatibility and any SDK platform overrides for each avatar before starting.
 
-Save your work first. Upload Studio processes the queue once per selected platform, starting with PC when selected. Unity may reimport assets and reload scripts between platforms. Keep the same account and SDK Builder open. The tool requests a return to the original target at the end. Only planned target changes resume in the same Editor session. Reopening Unity never starts an upload.
+Save your work first. Upload Studio processes the queue once per selected platform, starting with PC when selected. Unity may reimport assets and reload scripts between platforms. Keep the same account and SDK Builder open. **Settings → Return to original platform after upload** is on by default. Turn it off to stay on the last target and avoid one more reimport. Only planned target changes resume in the same Editor session. Reopening Unity never starts an upload.
 
 Each new avatar uses one SDK-assigned ID across platforms. Expand a row to see completed platforms. A failed or skipped row stops for the rest of that batch. Earlier uploads remain online. Before retrying, select only the remaining platforms and check the destination ID. Use the manual ID list for a new prefab whose asset has no ID. Prefab write-back and scene deactivation wait for the final selected platform.
 
@@ -63,7 +63,7 @@ Faey Upload Studio は VRChat 非公式のツールです。衣装やアクセ�
 
 ## Settings and privacy
 
-**Reset** at the bottom right of Settings selects the active platform and restores a five-second delay, three retries for updates, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, selected folder, custom thumbnails and language stay unchanged.
+**Reset** at the bottom right of Settings selects the active platform, enables returning to it and restores a five-second delay, three retries for updates, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, per-avatar platform choices, selected folder, custom thumbnails and language stay unchanged.
 
 **Deactivate scene avatars after successful upload** turns off the scene avatar's root GameObject, like clearing the active checkbox in the Inspector. The Hierarchy eye icon and prefab assets stay unchanged.
 

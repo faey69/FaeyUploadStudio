@@ -8,7 +8,7 @@ using static Faey.Uploads.L10n;
 namespace Faey.Uploads
 {
     [Flags]
-    internal enum Platforms { None = 0, PC = 1, Android = 2, IOS = 4 }
+    internal enum Platforms { Unset = -1, None = 0, PC = 1, Android = 2, IOS = 4 }
 
     internal static class Targets
     {
@@ -57,8 +57,11 @@ namespace Faey.Uploads
         {
             public string key, sourceId, destination, name, image;
             public bool writeBack;
+            public Platforms allowed;
+            public bool Includes(BuildTarget target) => (allowed & Targets.Flag(target)) != 0;
             public Item(Row row,string id)
             {
+                allowed = row.allowed;
                 key = row.key;
                 sourceId = row.Blueprint;
                 destination = id ?? "";
@@ -67,7 +70,7 @@ namespace Faey.Uploads
                 writeBack = row.writeBack;
             }
 
-            public bool Matches(Row row) => row.key == key && row.Resolve() && row.source.name == name &&
+            public bool Matches(Row row) => row.key == key && row.allowed == allowed && row.Resolve() && row.source.name == name &&
                 row.Blueprint == sourceId && (row.image ?? "") == image && row.writeBack == writeBack;
 
             public void Advance(Row row,bool manual)
@@ -88,7 +91,9 @@ namespace Faey.Uploads
         public bool manual;
         public List<Item> items = new();
         public BuildTarget Target => targets[index];
-        public bool Last => index + 1 == targets.Length;
+        public bool FirstFor(Item item) => !targets.Take(index).Any(item.Includes);
+        public bool LastFor(Item item) => !targets.Skip(index + 1).Any(item.Includes);
+        public int NextIndex() => Array.FindIndex(targets,index + 1,t => items.Any(item => item.Includes(t)));
         public bool Valid(string user,BuildTarget active) => !string.IsNullOrEmpty(owner) && owner == user &&
             active == Target && Targets.Flag(Target) != Platforms.None && !EditorApplication.isPlayingOrWillChangePlaymode;
     }

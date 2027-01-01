@@ -132,7 +132,19 @@ namespace Faey.Uploads
                 && Targets.Issue(Platforms.None) != "" && Targets.Selected(Platforms.Android).Single() == BuildTarget.Android,
                 "Target selection and PC-first ordering");
             var plan = new PlatformPlan { owner = "test", targets = targets, keys = new[] { prefab.key } };
+            Check(prefab.allowed == Targets.Flag(EditorUserBuildSettings.activeBuildTarget),"Default per-avatar platform");
+            prefab.allowed = Platforms.PC | Platforms.Android;
             plan.items.Add(new PlatformPlan.Item(prefab,""));
+            var mobileOnly = new PlatformPlan.Item(prefab,"") { allowed = Platforms.Android };
+            var pcOnly = new PlatformPlan.Item(prefab,"") { allowed = Platforms.PC };
+            Check(plan.FirstFor(pcOnly) && plan.LastFor(pcOnly) && !mobileOnly.Includes(plan.Target) &&
+                plan.NextIndex() == 1 && !plan.LastFor(plan.items[0]),"PC pass respects avatar limits");
+            plan.index = 1;
+            Check(plan.FirstFor(mobileOnly) && plan.LastFor(mobileOnly) && !plan.FirstFor(plan.items[0]) &&
+                plan.NextIndex() == -1, "Android-only creation and empty iOS pass");
+            plan.index = 2;
+            Check(plan.NextIndex() == -1,"Last pass");
+            plan.index = 0;
             GameObject created = null;
             Batch.Publish(prefab,new VRCAvatar(),false,g =>
             {
@@ -255,13 +267,15 @@ namespace Faey.Uploads
             var folder = q.folder;
             var rows = JsonUtility.ToJson(q.rows[2]);
             var order = q.rows.ToArray();
+            Check(q.rows[2].allowed == (Platforms.PC | Platforms.Android),"Avatar platforms persist");
+            q.restoreTarget = false;
             q.delay = 90;
             q.retries = 0;
             q.beep = false;
             q.hide = true;
             Batch.Hook = "test";
             q.ResetSettings();
-            Check(q.platforms == Targets.Flag(EditorUserBuildSettings.activeBuildTarget),"Default to current target");
+            Check(q.restoreTarget && q.platforms == Targets.Flag(EditorUserBuildSettings.activeBuildTarget),"Default to current target and return");
             Check(q.delay == 5 && q.retries == 3 && q.beep && !q.hide && Batch.Hook == "", "Restore upload defaults");
             Check(q.SceneBackground && q.background == new Color(.35f,.43f,.56f,1f), "Restore thumbnail defaults");
             Check(q.folder == folder && q.rows.SequenceEqual(order) && JsonUtility.ToJson(q.rows[2]) == rows,
