@@ -171,22 +171,39 @@ namespace Faey.Uploads
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
             string id = r.Blueprint;
+            string name = r.source ? r.source.name : r.label;
+            bool duplicate = Q.Duplicate(r);
+            string warning = !r.source ? T("missing") : duplicate ? T("duplicate") :
+                id == "" && !r.needsId ? T("warning") : null;
+            double seconds = r.status == "running" ? Batch.Now - Batch.Started : r.seconds;
+            string summary = T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
+                (r.attempt > 0 ? "   ×" + r.attempt : "");
+            bool stack = EditorStyles.miniLabel.CalcSize(new GUIContent(summary)).x + 225 > position.width;
             using (new EditorGUILayout.HorizontalScope())
             {
                 r.included = GUILayout.Toggle(r.included,"",GUILayout.Width(17));
-                if (r.preview && id == r.remoteId) GUILayout.Label(r.preview,GUILayout.Width(52),GUILayout.Height(39));
-                using var names = new EditorGUILayout.VerticalScope();
-                GUILayout.Label(r.source ? r.source.name : r.label,EditorStyles.boldLabel);
-                if (id.Length > 0 && r.remoteId == id) GUILayout.Label(r.remote,EditorStyles.wordWrappedLabel);
-                double seconds = r.status == "running" ? Batch.Now - Batch.Started : r.seconds;
-                GUILayout.Label(T(r.status) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
-                    (r.attempt > 0 ? "   ×" + r.attempt : ""),EditorStyles.miniLabel);
+                var rect = EditorGUILayout.GetControlRect(false,EditorGUIUtility.singleLineHeight);
+                bool changed = GUI.changed;
+                r.expanded = EditorGUI.Foldout(rect,r.expanded,new GUIContent(name,name),true,EditorStyles.foldout);
+                GUI.changed = changed;
+                if (warning != null)
+                    GUILayout.Label(new GUIContent(EditorGUIUtility.IconContent("console.warnicon.sml").image,warning),
+                        GUILayout.Width(18),GUILayout.Height(18));
+                if (!stack) GUILayout.Label(summary,EditorStyles.miniLabel,GUILayout.ExpandWidth(false));
             }
+            if (stack) GUILayout.Label(summary,EditorStyles.wordWrappedMiniLabel);
+            if (!r.expanded) return;
             if (!r.source) EditorGUILayout.HelpBox(T("missing"),MessageType.Warning);
             else if (id.Length > 0)
             {
+                if (r.remoteId == id)
+                {
+                    using var details = new EditorGUILayout.HorizontalScope();
+                    if (r.preview) GUILayout.Label(r.preview,GUILayout.Width(52),GUILayout.Height(39));
+                    GUILayout.Label(r.remote,EditorStyles.wordWrappedLabel);
+                }
                 EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(17));
-                if (Q.Duplicate(r)) EditorGUILayout.HelpBox(T("duplicate"),MessageType.Error);
+                if (duplicate) EditorGUILayout.HelpBox(T("duplicate"),MessageType.Error);
             }
             else if (r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
             else

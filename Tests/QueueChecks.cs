@@ -39,6 +39,8 @@ namespace Faey.Uploads
             var z = Make("Z");
             Make("Sub/Child");
             Check(q.Append(new[] { b, z, a, z }) == 3, "Mixed selection");
+            Check(q.rows.All(r => !r.expanded), "Initially collapsed");
+            q.rows[1].expanded = true;
             q.rows[1].included = false;
             q.rows[1].status = "success";
             var keys = q.rows.Select(r => r.key).ToArray();
@@ -46,11 +48,13 @@ namespace Faey.Uploads
             Make("A");
             Check(q.Refresh() == 2 && q.rows[3].label == "A" && q.rows[4].label == "B", "Append order");
             Check(q.rows.Take(3).Select(r => r.key).SequenceEqual(keys), "Prefix");
+            Check(q.rows.Single(r => r.expanded).source == z, "Refresh preserves only the open row");
             Check(A.MoveAsset(root + "/Z.prefab", root + "/Moved.prefab") == "", "Move");
             Check(q.Refresh() == 0 && !q.rows[1].included && q.rows[1].status == "success", "Idempotence");
             Check(q.Refresh() == 0, "Ignore subfolders");
             Check(q.Append(UploadQueue.SceneAvatars()) == 0, "Scene scan");
             q.Sort();
+            Check(q.rows[2].expanded && !q.rows[2].included, "Foldout follows avatar independently of selection");
             Check(q.rows[0].source == a && q.rows[1].source == b, "Hierarchy");
             a.GetComponent<PipelineManager>().blueprintId = b.GetComponent<PipelineManager>().blueprintId = "avtr_test";
             Check(q.Duplicate(q.rows[0]), "Duplicate");
@@ -126,6 +130,7 @@ namespace Faey.Uploads
         public static void Reload()
         {
             var q = UploadQueue.instance;
+            Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
             Check(q.rows[1].needsId && q.rows[2].manualId.StartsWith("avtr_") && q.rows.Count == 5 && !q.rows[2].included && q.rows[2].status == "success", "Persistence");
             EditorSceneManager.OpenScene(q.Path + "/Scene.unity");
             Check(q.rows.All(r => r.Resolve()) && q.Refresh() == 0, "Resolve");
