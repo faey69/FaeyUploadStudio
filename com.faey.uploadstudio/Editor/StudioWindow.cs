@@ -157,13 +157,7 @@ namespace Faey.Uploads
                     {
                         Resolve();
                         hiddenFresh = null;
-                        foreach (var row in Q.rows.Where(x => x.included))
-                        {
-                            row.ShowNotices();
-                            row.error = Batch.Check(row);
-                            row.status = row.error == "" ? "ready" : "failed";
-                        }
-                        Q.Store();
+                        Batch.Precheck();
                     }
                 }
                 if (!Batch.Busy && Q.rows.Any(r => r.HasResult)) Results();
@@ -292,9 +286,10 @@ namespace Faey.Uploads
             if (r.ReconcileThumbnail()) Q.Store();
             string id = r.Blueprint;
             string name = r.source ? r.source.name : r.label;
+            if (r.nameChoice != null && !r.nameChoice.Valid(APIUser.CurrentUser?.id)) r.nameChoice = null;
             bool duplicate = Q.Duplicate(r);
             string warning = !r.source ? T("missing") : duplicate ? T("duplicate") :
-                id == "" && !r.needsId ? T("warning") : null;
+                id == "" && !r.needsId && r.nameChoice?.Update != true ? T("warning") : null;
             double seconds = r.status == "running" ? r.seconds + Batch.Now - Batch.Started : r.seconds;
             string summary = ((r.allowed & Q.platforms) == Platforms.None ? T("platform.excluded") : T(r.status)) + "   " + TimeSpan.FromSeconds(Math.Max(0,seconds)).ToString(@"hh\:mm\:ss") +
                 (r.attempt > 0 ? "   ×" + r.attempt : "");
@@ -357,7 +352,24 @@ namespace Faey.Uploads
                 EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(17));
             }
             else if (r.source && r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
-            if (r.source && (id != "" || !r.needsId || (!r.creationConfirmed && r.completed == Platforms.None))) ThumbnailControls(r,id);
+            if (r.source && id == "" && (!r.needsId || (!r.creationConfirmed && r.completed == Platforms.None)))
+            {
+                var custom = EditorGUILayout.TextField(new GUIContent(T("names.custom"),T("names.custom.tooltip")),r.customName ?? "");
+                if (custom != (r.customName ?? "")) { r.customName = custom; r.nameChoice = null; }
+                if (r.nameChoice != null)
+                {
+                    var choice = r.nameChoice;
+                    EditorGUILayout.HelpBox(choice.Update ? T("names.selected",choice.decision) :
+                        T("names.intentional",r.UploadName),MessageType.Warning);
+                    if (GUILayout.Button(T("names.reset"))) r.nameChoice = null;
+                }
+                if (r.nameChoice?.Update != true)
+                {
+                    GUILayout.Label(T("names.new",r.UploadName),EditorStyles.wordWrappedMiniLabel);
+                    ThumbnailControls(r,id);
+                }
+            }
+            else if (r.source && id != "") ThumbnailControls(r,id);
             if (!string.IsNullOrEmpty(r.error))
             {
                 string detail = r.error.Split('\n')[0];
@@ -617,7 +629,7 @@ namespace Faey.Uploads
             if (!Batch.Busy)
             {
                 using var disabled = new EditorGUI.DisabledScope(count == 0 || Targets.Issue(Q.platforms) != "" || EditorApplication.isPlayingOrWillChangePlaymode);
-                var freshRows = Q.rows.Where(r => r.included && (Q.platforms & r.allowed) != Platforms.None && r.source && r.Blueprint == "" && !r.needsId);
+                var freshRows = Q.rows.Where(r => r.included && (Q.platforms & r.allowed) != Platforms.None && r.source && r.Blueprint == "" && !r.needsId && r.nameChoice?.Update != true);
                 bool fresh = freshRows.Any();
                 if (hiddenFresh != null && !freshRows.SequenceEqual(hiddenFresh)) hiddenFresh = null;
                 if (fresh && hiddenFresh == null && Notice.Draw(T("warning"),MessageType.Warning)) hiddenFresh = freshRows.ToArray();

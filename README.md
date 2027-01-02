@@ -17,11 +17,27 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 1. Select a single folder under Assets and click **Refresh**. Only direct child .prefab files with an avatar descriptor on the root qualify. New entries append in asset-path order. Refresh preserves existing order, checkboxes, results and unavailable entries. A removed prefab can return on the next refresh.
 2. You can also drop avatar roots from saved scenes or prefab assets into the blue box. **Scan Scenes** includes inactive objects. Save new scene objects first. **Sort by Hierarchy** places scene avatars first in Hierarchy order. Prefabs keep their relative order. The button is disabled for a prefab-only queue.
 3. Check the avatars to upload. Each row header has **Locate** to select the object, **▲** and **▼** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to see whether it is a scene object, a Hierarchy prefab instance, a Project prefab asset or a Project prefab variant. Use **Detach ID** to remove its Blueprint ID. This changes the source, including a prefab asset if selected. Record the old ID first.
-4. An avatar without a Blueprint ID becomes a new private avatar named after the object. Review the warning in the window and again when starting the batch.
+4. Expand a row without a Blueprint ID to set **Custom Upload Name**. Leave it blank to use the prefab or Hierarchy root’s name. The override is saved with this queue entry. It only names new private avatars. Updating an existing ID keeps its online name.
 
 **Fetch Details** refreshes the online name and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
 
-**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing, corrupt or unsupported files when Custom Thumbnail is selected. It also flags earlier creation attempts that need review in **Upload Results & Recovery**. Neither button builds or uploads an avatar.
+**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing, corrupt or unsupported files when Custom Thumbnail is selected. It also flags earlier creation attempts that need review in **Upload Results & Recovery**. Precheck also runs the online name check below. Neither button builds or uploads an avatar.
+
+### Possible Duplicate Avatars / 重複の可能性があるアバター
+
+Sign in to the VRChat SDK. For new uploads, **Precheck** and **Build & Upload** compare the root name, the source prefab filename when available, and the custom upload name against your online avatars. Matching ignores case and surrounding whitespace. A different name can still be the same avatar. Verify the destination before continuing.
+
+The batch reads the account list again and resolves all name matches **before** upload review, SDK agreements, builds or platform switches. If it cannot complete this check, it stops before building. Batches with only known IDs do not need the list. **Retry as New** also checks names.
+
+- **Use Existing ID** selects one online destination. Compare the name, ID and thumbnail when available. The update keeps its online name and image. Uploading applies the ID to a scene instance. A prefab upload uses a temporary instance and leaves the asset unchanged. An ID already assigned to another queued source or selected for another update cannot be chosen twice.
+- **Create New Anyway** explicitly creates a separate private avatar after review.
+- **Skip Avatar** unchecks that entry.
+
+Precheck never sets a Blueprint ID on the source. **Clear Decision** in the expanded row lets you reconsider. Decisions are temporary. The tool checks the account, source and current matches again before reusing a decision. Online names and thumbnails are for comparison only. The SDK can still prompt during creation of a new ID.
+
+Blueprint ID がない項目の「アップロード名」は任意です。空欄の場合はプレハブまたは Hierarchy のルート名を使用します。既存 ID の更新ではオンラインの名前を維持します。事前チェックと一括処理の開始時に、ルート名、取得できる場合は元のプレハブ名、指定したアップロード名を自分のオンラインアバターと照合します。大文字と小文字、前後の空白は区別しません。
+
+一致した場合はビルドやプラットフォーム切り替えの前に、名前、ID、表示可能なサムネイルを確認し、「既存 ID を使用」「別のアバターとして新規作成」「このアバターをスキップ」から選択してください。事前チェックでは元の ID を変更しません。既存 ID を選ぶとアップロード時にシーンのインスタンスに適用されます。プレハブアセットは変更されません。新規作成を含む場合、照合できなければビルドを開始しません。
 
 Click **×** beside a notice to dismiss it. Dismissing a warning or error leaves upload checks and failure logs intact.
 

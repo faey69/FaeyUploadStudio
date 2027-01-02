@@ -33,6 +33,9 @@ namespace Faey.Uploads
             ? PrefabUtility.GetPrefabAssetType(source) == PrefabAssetType.Variant ? "source.variant" : "source.prefab"
             : PrefabUtility.IsPartOfPrefabInstance(source) ? "source.instance" : "source.scene";
         public string key, label, image, error, remote, remoteId;
+        public string customName;
+        public string UploadName => string.IsNullOrWhiteSpace(customName) ? source.name : customName.Trim();
+        [NonSerialized] public NameCheck.Choice nameChoice;
         public string uploadFailure;
         public string FailureLog => string.IsNullOrEmpty(uploadFailure) ? error : uploadFailure;
         public Framing framing;

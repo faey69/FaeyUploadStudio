@@ -113,6 +113,7 @@ namespace Faey.Uploads
                 !Batch.Retry(1,3,"avtr_test",new Batch.UnconfirmedUploadException()),"No retry after refusal or uncertain upload");
             var prefab = q.rows[2];
             var data = new VRCAvatar { ID = "avtr_12345678-1234-1234-1234-123456789012" };
+            NameChecks(a,z,data.ID);
             RecoveryChecks(a,z,data.ID);
             AgreementChecks(a,b,z,data.ID);
             WriteBackChecks(root,z,data.ID);
@@ -287,9 +288,81 @@ namespace Faey.Uploads
             prefab.uploadFailure = "original failure";
             prefab.error = Batch.Check(prefab);
             Check(prefab.error == L10n.T("useList") && prefab.FailureLog == "original failure","Preserve failure on precheck");
+            q.rows[2].customName = "  日曜日  ";
             q.rows[2].framing = frame;
             q.Store();
             Debug.Log("QUEUE PASS");
+        }
+
+        static void NameChecks(GameObject scene,GameObject prefab,string id)
+        {
+            var row = new Row { source = prefab, key = "asset", writeBack = true };
+            Check(row.UploadName == prefab.name,"New upload defaults to root name");
+            row.customName = "   Sunday  ";
+            Check(row.UploadName == "Sunday" && prefab.name != row.UploadName,"Independent custom name");
+            string id2 = "avtr_22222222-1234-1234-1234-123456789012";
+            string id3 = "avtr_33333333-1234-1234-1234-123456789012";
+            var first = new NameCheck.Online(id," " + prefab.name.ToLowerInvariant() + " ");
+            var second = new NameCheck.Online(id2,"SUNDAY");
+            var third = new NameCheck.Online(id3,"Sunday");
+            var pages = NameCheck.Collect(offset => Task.FromResult(offset switch {
+                0 => new[] { first }, 1 => new[] { second, third }, _ => Array.Empty<NameCheck.Online>()
+            }),() => true).GetAwaiter().GetResult();
+            Check(pages.Count == 3,"Read all owned-avatar pages, including a short page");
+            var choice = new NameCheck.Choice(row,"me",pages);
+            Check(choice.matches.Length == 3 && !NameCheck.Resolved(new[] { choice },_ => false),
+                "Both names match with case and whitespace ignored, decision required");
+            choice.decision = id2;
+            row.nameChoice = choice;
+            Check(NameCheck.Resolved(new[] { choice },_ => false) &&
+                !NameCheck.Resolved(new[] { choice },key => key == id2),"Existing destination must be available");
+            var repeat = new NameCheck.Choice(row,"me",pages);
+            Check(repeat.decision == id2 && !NameCheck.Resolved(new[] { choice,repeat },_ => false),
+                "Reuse same reviewed choice, never share destination across rows");
+            Check(new NameCheck.Choice(row,"me",new[] { first }).decision == null &&
+                new NameCheck.Choice(row,"other",pages).decision == null &&
+                new NameCheck.Choice(row,"me",Array.Empty<NameCheck.Online>()).decision == null,
+                "Changing matches, missing update or changed account requires review");
+            var item = new PlatformPlan.Item(row,id2,false,true);
+            var restored = JsonUtility.FromJson<PlatformPlan.Item>(JsonUtility.ToJson(item));
+            Check(restored.manual && restored.matched && restored.Matches(row) &&
+                restored.thumbnail == ThumbnailMode.Keep && !restored.saveNewId,"Matched update survives a platform switch");
+            Batch.Publish(row,new VRCAvatar { ID = id2 },true,g =>
+            {
+                Check(g.GetComponent<PipelineManager>().blueprintId == id2,"Use chosen ID on temporary instance");
+                return Task.CompletedTask;
+            },matched:true).GetAwaiter().GetResult();
+            Check(row.Blueprint == "" && !row.needsId,"Never write through an old manual setting");
+            row.customName = "Different";
+            Check(!choice.Valid("me") && !restored.Matches(row),"Changing custom name invalidates review");
+            row.nameChoice = null;
+            row.customName = "  ";
+            Check(new NameCheck.Choice(row,"me",new[] { second }).decision == "" && row.UploadName == prefab.name,
+                "Blank override falls back, unrelated name does not prompt");
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            instance.name = "Hierarchy outfit";
+            var instanceRow = new Row { source = instance, customName = "Sunday" };
+            var instanceChoice = new NameCheck.Choice(instanceRow,"me",new[] {
+                first,second,new NameCheck.Online(id3,"Hierarchy outfit") });
+            Check(instanceChoice.matches.Length == 3,"Match renamed instance, prefab and custom names");
+            UnityEngine.Object.DestroyImmediate(instance);
+            var sceneChoice = new NameCheck.Choice(new Row { source = scene },"me",new[] {
+                new NameCheck.Online(id,scene.name) });
+            sceneChoice.decision = "";
+            choice.decision = NameCheck.Choice.Skip;
+            Check(NameCheck.Resolved(new[] { choice,sceneChoice },_ => false),"Explicit skip and create");
+            try
+            {
+                NameCheck.Collect(_ => Task.FromResult(new[] { first }),() => true).GetAwaiter().GetResult();
+                Check(false,"Repeated pages must block");
+            }
+            catch (Exception e) when (e.Message == L10n.T("names.unavailable")) { }
+            try
+            {
+                NameCheck.Collect(_ => Task.FromResult(new[] { first }),() => false).GetAwaiter().GetResult();
+                Check(false,"Changed owner must stop pagination");
+            }
+            catch (OperationCanceledException) { }
         }
 
         static void RecoveryChecks(GameObject scene, GameObject prefab, string id)
@@ -505,6 +578,8 @@ namespace Faey.Uploads
             var folder = q.folder;
             var rows = JsonUtility.ToJson(q.rows[2]);
             var order = q.rows.ToArray();
+            Check(q.rows[2].UploadName == "日曜日" && q.rows[2].nameChoice == null,
+                "Persist custom name but never duplicate decisions across editor restarts");
             Check(q.onError == ErrorAction.Pause && !q.freeMemory,"Error and memory settings persist");
             Check(q.rows[2].allowed == (Platforms.PC | Platforms.Android),"Avatar platforms persist");
             q.restoreTarget = false;

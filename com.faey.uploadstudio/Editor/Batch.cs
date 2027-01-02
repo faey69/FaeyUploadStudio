@@ -266,7 +266,7 @@ namespace Faey.Uploads
         static async Task<VRCAvatar> Details(Row row,string id,string owner,CancellationToken token)
         {
             if (string.IsNullOrEmpty(id))
-                return new VRCAvatar { Name = row.source.name, Description = "", ReleaseStatus = "private", Tags = new() };
+                return new VRCAvatar { Name = row.UploadName, Description = "", ReleaseStatus = "private", Tags = new() };
             var data = await VRCApi.GetAvatar(id,true,token);
             token.ThrowIfCancellationRequested();
             VerifyDestination(data,id,owner);
@@ -276,12 +276,81 @@ namespace Faey.Uploads
             return data;
         }
 
+        static async Task<NameCheck.Choice[]> Names(Row[] rows,string owner)
+        {
+            using var cts = new CancellationTokenSource();
+            current = cts;
+            Message = T("names.busy");
+            try
+            {
+                var choices = await NameCheck.Scan(rows,owner,cts.Token);
+                Message = "";
+                foreach (var choice in choices)
+                {
+                    var row = choice.row;
+                    row.nameChoice = choice.matches.Length == 0 ? null : choice;
+                    if (choice.decision == NameCheck.Choice.Skip)
+                    {
+                        row.included = false;
+                        row.status = "skipped";
+                        row.nameChoice = null;
+                    }
+                }
+                return choices;
+            }
+            catch (OperationCanceledException) { Message = T("names.cancel"); }
+            catch (Exception) { Message = T("names.unavailable"); }
+            finally { current = null; }
+            foreach (var row in rows)
+                if (row.status == "ready") row.status = "names.incomplete";
+            return null;
+        }
+
+        internal static async void Precheck()
+        {
+            if (Busy) return;
+            running = true;
+            stop = false;
+            Message = "";
+            try
+            {
+                var selected = Q.rows.Where(r => r.included).ToArray();
+                foreach (var row in selected)
+                {
+                    row.ShowNotices();
+                    row.error = Check(row);
+                    row.status = row.error == "" ? "ready" : "failed";
+                }
+                var fresh = selected.Where(r => r.source && r.Blueprint == "" && !r.needsId).ToArray();
+                if (fresh.Length == 0) return;
+                var choices = await Names(fresh,APIUser.CurrentUser?.id);
+                if (choices == null) return;
+                foreach (var c in choices.Where(c => c.Update))
+                {
+                    c.row.error = Check(c.row,c.decision,ThumbnailMode.Keep);
+                    c.row.status = c.row.error == "" ? "ready" : "failed";
+                }
+                Message = T("names.checked",choices.Length,choices.Count(c => c.matches.Length > 0));
+            }
+            catch (Exception e) { Message = e.Message; }
+            finally { running = false; Q.Store(); }
+        }
+
         static async Task<bool> Prepare(PlatformPlan plan,Row[] rows)
         {
+            var candidates = rows.Where(r => !plan.manual && r.source && r.Blueprint == "" &&
+                (!r.needsId || plan.retryNew)).ToArray();
+            var choices = candidates.Length == 0 ? Array.Empty<NameCheck.Choice>() : await Names(candidates,plan.owner);
+            if (choices == null) return false;
             var review = new Dictionary<Row,VRCAvatar>();
             foreach (var row in rows)
             {
                 if (stop) return false;
+                var choice = choices.FirstOrDefault(c => c.row == row);
+                if (choice?.decision == NameCheck.Choice.Skip) continue;
+                if (choice != null && !choice.Valid(plan.owner) ||
+                    choice == null && !plan.manual && row.source && row.Blueprint == "" && (!row.needsId || plan.retryNew))
+                    throw new Exception(T("names.changed"));
                 Active = row;
                 row.ShowNotices();
                 row.status = "review";
@@ -291,12 +360,15 @@ namespace Faey.Uploads
                 current = cts;
                 try
                 {
-                    var manualId = plan.manual ? (row.manualId ?? "").Trim() : null;
-                    var issue = Check(row,manualId,plan:plan);
+                    bool matched = choice?.Update == true;
+                    var manualId = matched ? choice.decision : plan.manual ? (row.manualId ?? "").Trim() : null;
+                    var issue = Check(row,manualId,matched ? ThumbnailMode.Keep : null,plan);
                     if (issue != "") { Fail(row,issue); continue; }
-                    var item = new PlatformPlan.Item(row,manualId ?? row.Blueprint,plan.manual);
+                    var item = new PlatformPlan.Item(row,manualId ?? row.Blueprint,plan.manual,matched);
                     var data = await Details(row,item.destination,plan.owner,cts.Token);
                     if (!item.Matches(row)) throw new Exception(T("owner"));
+                    if (matched && !choice.matches.Any(a => a.id == data.ID && a.name == data.Name))
+                        throw new Exception(T("names.changed"));
                     plan.items.Add(item);
                     review.Add(row,data);
                     row.status = "ready";
@@ -307,6 +379,8 @@ namespace Faey.Uploads
                 finally { current = null; Active = null; }
             }
             if (stop || review.Count == 0) return false;
+            if (plan.items.Where(i => i.destination != "").GroupBy(i => i.destination,StringComparer.OrdinalIgnoreCase)
+                .Any(group => group.Count() > 1)) throw new Exception(T("duplicate"));
             plan.targets = plan.targets.Where(t => plan.items.Any(item => item.Includes(t))).ToArray();
             if (!await Review.Ask(review,plan) || stop) return false;
             return await Agreements(plan,review,
@@ -387,7 +461,7 @@ namespace Faey.Uploads
                 var rows = plan.keys.Select(key => Q.rows.Single(r => r.key == key)).ToArray();
                 if (first && !await Prepare(plan,rows))
                 {
-                    if (plan.items.Count == 0) Message = Summary(rows,plan.start);
+                    if (plan.items.Count == 0 && string.IsNullOrEmpty(Message)) Message = Summary(rows,plan.start);
                     return;
                 }
                 if (plan.owner != APIUser.CurrentUser?.id || EditorApplication.isPlayingOrWillChangePlaymode ||
@@ -418,6 +492,7 @@ namespace Faey.Uploads
                     {
                         if (index++ > 0 || plan.index > 0) await Wait(Q.delay,cts.Token);
                         await UploadRow(plan,item,row,cts.Token);
+                        row.nameChoice = null;
                         row.completed |= Targets.Flag(plan.Target);
                         row.included = false;
                         row.status = plan.LastFor(item) ? "success" : "ready";
@@ -488,7 +563,7 @@ namespace Faey.Uploads
             string id = item.destination;
             bool followUp = !plan.FirstFor(item);
             bool last = plan.LastFor(item);
-            string overrideId = plan.manual || followUp ? id : null;
+            string overrideId = item.manual || followUp ? id : null;
             for (int i = 0; i <= Q.retries; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -497,7 +572,7 @@ namespace Faey.Uploads
                 var issue = Check(row,overrideId,item.thumbnail,plan);
                 if (issue != "") throw new Exception(issue);
                 row.status = "review";
-                if (plan.retryNew && !followUp && !string.IsNullOrEmpty(plan.previousId))
+                if (plan.retryNew && !item.matched && !followUp && !string.IsNullOrEmpty(plan.previousId))
                 {
                     var result = await Lookup(plan.previousId,plan.owner,key => VRCApi.GetAvatar(key,true,token));
                     token.ThrowIfCancellationRequested();
@@ -519,14 +594,14 @@ namespace Faey.Uploads
                 {
                     using var thumbnail = AvatarThumbnail.Prepare(row,Q.SolidBackground,item.thumbnail);
                     token.ThrowIfCancellationRequested();
-                    await Publish(row,data,plan.manual,async target =>
+                    await Publish(row,data,item.manual,async target =>
                     {
                         token.ThrowIfCancellationRequested();
                         if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                             throw new OperationCanceledException();
                         await Upload(builder,target,data,thumbnail?.FileName,token);
                         item.Uploaded(row);
-                    },last,followUp,item.saveNewId);
+                    },last,followUp,item.saveNewId,item.matched);
                     item.Advance(row,plan.manual && last);
                     return;
                 }
@@ -536,7 +611,7 @@ namespace Faey.Uploads
                     if (!Retry(row.attempt,Q.retries,id,ex)) throw;
                 }
                 finally { row.seconds = previous + Now - Started; }
-                if (plan.manual && !EditorUtility.IsPersistent(row.source)) item.sourceId = id;
+                if (item.manual && !EditorUtility.IsPersistent(row.source)) item.sourceId = id;
                 await Wait(Math.Max(1,Q.delay),token);
             }
         }
@@ -550,7 +625,7 @@ namespace Faey.Uploads
         }
 
         internal static async Task Publish(Row r, VRCAvatar data, bool manual, Func<GameObject,Task> upload,
-            bool last = true,bool followUp = false,bool saveNewId = false)
+            bool last = true,bool followUp = false,bool saveNewId = false,bool matched = false)
         {
             var source = r.source;
             string before = r.Blueprint;
@@ -586,7 +661,7 @@ namespace Faey.Uploads
                 }
                 // Only write after the final confirmed upload. The setting never
                 // authorizes a manual destination or a write through a scene instance.
-                if (last && prefab && (manual ? r.writeBack : saveNewId))
+                if (last && prefab && !matched && (manual ? r.writeBack : saveNewId))
                 {
                     var id = manual ? data.ID : r.createdId;
                     if (!source || r.source != source || r.Blueprint != before || string.IsNullOrEmpty(id) ||

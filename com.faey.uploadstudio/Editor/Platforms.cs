@@ -55,19 +55,21 @@ namespace Faey.Uploads
         [Serializable]
         internal sealed class Item
         {
-            public string key, sourceId, destination, name, image;
-            public bool writeBack, manual, saveNewId;
+            public string key, sourceId, destination, name, uploadName, image;
+            public bool writeBack, manual, saveNewId, matched;
             public ThumbnailMode thumbnail;
             public Platforms allowed;
             public bool Includes(BuildTarget target) => (allowed & Targets.Flag(target)) != 0;
-            public Item(Row row,string id,bool manual = false)
+            public Item(Row row,string id,bool manual = false,bool matched = false)
             {
                 allowed = row.allowed;
                 key = row.key;
                 sourceId = row.Blueprint;
                 destination = id ?? "";
-                this.manual = manual;
-                thumbnail = row.Mode(destination,manual);
+                this.matched = matched;
+                this.manual = manual || matched;
+                thumbnail = matched ? ThumbnailMode.Keep : row.Mode(destination,manual);
+                uploadName = row.UploadName;
                 name = row.source.name;
                 image = row.image ?? "";
                 writeBack = row.writeBack;
@@ -76,8 +78,9 @@ namespace Faey.Uploads
             }
 
             public bool Matches(Row row) => row.key == key && row.allowed == allowed && row.Resolve() && row.source.name == name &&
-                row.Blueprint == sourceId && (!manual || row.manualId?.Trim() == destination) &&
-                row.Mode(destination,manual) == thumbnail && (row.image ?? "") == image && row.writeBack == writeBack;
+                row.UploadName == uploadName && row.Blueprint == sourceId &&
+                (!manual || matched || row.manualId?.Trim() == destination) &&
+                (matched ? thumbnail == ThumbnailMode.Keep : row.Mode(destination,manual) == thumbnail) && (row.image ?? "") == image && row.writeBack == writeBack;
 
             // A bundle failure can follow a successful image update. Require
             // a new review if the remote image changed between attempts.
