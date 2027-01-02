@@ -21,11 +21,11 @@ namespace Faey.Uploads
         public bool needsId, writeBack;
         public string manualId, createdId, creationOwner;
         public bool creationConfirmed;
-        public bool HasResult => needsId || status is "failed" or "success" or "skipped" or "interrupted" ||
+        public bool HasResult => needsId || status is "failed" or "success" or "uploadedWarning" or "skipped" or "interrupted" ||
             !string.IsNullOrEmpty(uploadFailure);
 
         public bool CanRetryNew(string owner) => needsId && source && Blueprint == "" &&
-            !creationConfirmed && completed == Platforms.None && status != "success" &&
+            !creationConfirmed && completed == Platforms.None && status is not ("success" or "uploadedWarning") &&
             string.IsNullOrWhiteSpace(manualId) && !string.IsNullOrEmpty(owner) &&
             (string.IsNullOrEmpty(creationOwner) || owner == creationOwner);
 

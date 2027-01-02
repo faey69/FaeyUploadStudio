@@ -37,7 +37,11 @@ Names, thumbnails and visibility are independent. New avatars default to **Priva
 
 Before building, review each destination, the resulting fields, public count and any changes. Making an avatar public or removing warnings requires explicit confirmation. Only share assets you have permission to share. VRChat-locked warnings and system tags are preserved. The first eligible platform applies changes once. Successful updates return to keeping online information and visibility. The SDK can save changes before the bundle finishes, so recheck online after failure or cancellation.
 
-SDK 3.10.7 can omit styles when reserving an ID or when only styles changed. Upload Studio checks affected uploads and uses the SDK’s `UpdateAvatarInfo` with the current online record if the reviewed styles are missing and the other reviewed fields still match. If verification fails after upload, check the reported ID in the SDK. The row stops without automatically repeating the upload or saving an ID to the prefab.
+SDK 3.10.7 can omit styles when reserving an ID or when only styles changed. Upload Studio checks affected uploads and uses the SDK’s `UpdateAvatarInfo` with the current online record if the reviewed styles are missing and the other reviewed fields still match. For a new avatar with a blank description, VRChat may return the avatar name as the description. Upload Studio accepts this exact match during style verification and later platform passes. It preserves the returned text. Existing IDs and custom descriptions still require an exact description match.
+
+**Uploaded with warnings** means the SDK confirmed the upload but style verification or prefab ID saving failed. The completed platform and ID remain in **Upload Results & Recovery**. Check the ID online and use **Copy Warning Log** for details. The batch counts these rows separately, skips their remaining platforms and continues with the next avatar. Do not create another avatar to fix the warning.
+
+新規アバターの説明が空欄の場合、VRChat が説明にアバター名を使用することがあります。名前と完全に一致する場合に限り、その説明を維持したままスタイルの確認や次のプラットフォームの処理を続けます。「アップロード済み（警告あり）」は、アップロード後にスタイルの確認またはプレハブへの ID 保存ができなかったことを示します。残りのプラットフォームをスキップし、次のアバターに進みます。新規作成せず、保存された ID をオンラインで確認してください。
 
 一覧の上の「アバター情報の既定値」で説明、スタイル、作者タグ、コンテンツ警告を設定します。新規アバターの初期設定は既定値・非公開です。既存 ID ではモデルを更新し、情報と公開範囲は変更を指定しない限り維持します。「既定の情報を使用」「個別に設定」を選ぶと全プラットフォームで編集可能な項目が置き換わり、空欄の値は削除されます。名前とサムネイルは共有しません。警告は自動判定されません。公開への変更や警告の削除はビルド前に確認が必要です。アップロードに失敗しても変更が残る場合があるため、再試行前にオンラインの状態を確認してください。
 
