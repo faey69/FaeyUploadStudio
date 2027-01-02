@@ -12,9 +12,10 @@ namespace Faey.Uploads
     internal sealed class Review : EditorWindow
     {
         TaskCompletionSource<bool> answer;
-        List<(string source,string uploadName,string destination,string targets,string action,string savePath)> avatars;
+        List<(string source,string uploadName,string destination,string targets,string action,string savePath,InfoPlan info)> avatars;
         string platforms;
-        int replacements;
+        int replacements, changes, publishing, removals, publicTotal;
+        bool confirmPublic, confirmRemoval;
 
         internal static string ActionKey(ThumbnailMode mode,bool fresh) => mode switch
         {
@@ -70,9 +71,13 @@ namespace Faey.Uploads
                 var mode = item.thumbnail;
                 if (!fresh && mode != ThumbnailMode.Keep) window.replacements++;
                 window.creating |= fresh;
+                if (!fresh && item.info.Changed) window.changes++;
+                if (item.info.release == "public") window.publicTotal++;
+                if (item.info.Publishing) window.publishing++;
+                if (item.info.Removed != "") window.removals++;
                 window.avatars.Add((pair.Key.source.name,item.uploadName,fresh ? null : data.Name + "\n" + data.ID,
                     Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0)),ActionKey(mode,fresh),
-                    item.saveNewId ? AssetDatabase.GetAssetPath(pair.Key.source) : null));
+                    item.saveNewId ? AssetDatabase.GetAssetPath(pair.Key.source) : null,item.info));
             }
             window.ShowUtility();
             return window.answer.Task;
@@ -85,17 +90,33 @@ namespace Faey.Uploads
         {
             if (answer == null) { Close(); return; }
             GUILayout.Label(T("confirm",avatars.Count,platforms),EditorStyles.wordWrappedLabel);
+            scroll = EditorGUILayout.BeginScrollView(scroll);
             if (creating && !warningHidden) warningHidden = Notice.Draw(T("warning"),MessageType.Warning);
             if (replacements > 0) EditorGUILayout.HelpBox(T("thumbnail.warning",replacements),MessageType.Warning);
-            scroll = EditorGUILayout.BeginScrollView(scroll);
+            if (publicTotal > 0) EditorGUILayout.HelpBox(T("info.publicTotal",publicTotal),MessageType.Warning);
+            if (changes > 0) EditorGUILayout.HelpBox(T("info.changes",changes),MessageType.Warning);
+            EditorGUILayout.HelpBox(T("info.review"),MessageType.Info);
             foreach (var item in avatars)
+            {
+                var info = item.info;
+                using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
                 GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new") + " · " + item.uploadName) + "\n" + item.targets + "\n" + T(item.action) +
-                    (item.savePath == null ? "" : "\n" + T("prefab.review",item.savePath)),EditorStyles.helpBox);
+                    (item.savePath == null ? "" : "\n" + T("prefab.review",item.savePath)),EditorStyles.wordWrappedLabel);
+                if (item.destination != null && info.Changed)
+                    GUILayout.Label(T("info.before",InfoPlan.Status(info.oldVisibility)) + "\n" +
+                        info.before.Summary(),EditorStyles.wordWrappedMiniLabel);
+                GUILayout.Label(info.Summary,EditorStyles.wordWrappedLabel);
+                if (info.Publishing) EditorGUILayout.HelpBox(T("info.publicHint"),MessageType.Warning);
+                if (info.Removed != "") EditorGUILayout.HelpBox(T("info.removed",info.Removed),MessageType.Warning);
+            }
+            if (publishing > 0) confirmPublic = EditorGUILayout.ToggleLeft(T("info.publish",publishing),confirmPublic);
+            if (removals > 0) confirmRemoval = EditorGUILayout.ToggleLeft(T("info.removeConfirm",removals),confirmRemoval);
             ConsentInfo(ref expanded);
             EditorGUILayout.EndScrollView();
             EditorGUILayout.HelpBox(T("sdkPrompt"),MessageType.Info);
             using var bar = new EditorGUILayout.HorizontalScope();
             if (GUILayout.Button(T("cancel"))) { Close(); return; }
+            using var disabled = new EditorGUI.DisabledScope(publishing > 0 && !confirmPublic || removals > 0 && !confirmRemoval);
             if (GUILayout.Button(T("continue")))
             {
                 answer.TrySetResult(true);

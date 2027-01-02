@@ -17,11 +17,29 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 1. Select a single folder under Assets and click **Refresh**. Only direct child .prefab files with an avatar descriptor on the root qualify. New entries append in asset-path order. Refresh preserves existing order, checkboxes, results and unavailable entries. A removed prefab can return on the next refresh.
 2. You can also drop avatar roots from saved scenes or prefab assets into the blue box. **Scan Scenes** includes inactive objects. Save new scene objects first. **Sort by Hierarchy** places scene avatars first in Hierarchy order. Prefabs keep their relative order. The button is disabled for a prefab-only queue.
 3. Check the avatars to upload. Each row header has **Locate** to select the object, **▲** and **▼** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to see whether it is a scene object, a Hierarchy prefab instance, a Project prefab asset or a Project prefab variant. Use **Detach ID** to remove its Blueprint ID. This changes the source, including a prefab asset if selected. Record the old ID first.
-4. Expand a row without a Blueprint ID to set **Custom Upload Name**. Leave it blank to use the prefab or Hierarchy root’s name. The override is saved with this queue entry. It only names new private avatars. Updating an existing ID keeps its online name.
+4. Expand a row without a Blueprint ID to set **Custom Upload Name**. Leave it blank to use the prefab or Hierarchy root’s name. The override is saved with this queue entry. It only names new avatars. Updating an existing ID keeps its online name.
 
-**Fetch Details** refreshes the online name and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
+**Fetch Details** refreshes the online name, avatar information and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
 
 **Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing, corrupt or unsupported files when Custom Thumbnail is selected. It also flags earlier creation attempts that need review in **Upload Results & Recovery**. Precheck also runs the online name check below. Neither button builds or uploads an avatar.
+
+### Default Avatar Information / アバター情報の既定値
+
+Expand **Default Avatar Information** above the queue to set the description, primary and secondary styles, up to ten author tags and five content warnings. Sign in to load styles from the SDK. Click **Add Tag** for each tag. Spaces become underscores and letters are lowercased. Review warnings individually. Upload Studio cannot detect avatar content. Shared defaults and custom drafts are saved locally in this project's UserSettings. **Reset Default Information** clears the shared fields, including for existing rows using defaults. It leaves custom drafts intact.
+
+| Row setting | What happens when you upload |
+| --- | --- |
+| **Keep Online Information** | Default for existing IDs. Updates the model and keeps the online name, description, author tags, styles and warnings. |
+| **Use Default Information** | Default for new avatars. Uses the current shared fields. Selecting this on an existing ID replaces its editable fields across platforms, including clearing values where defaults are blank. |
+| **Custom Information** | Uses the row’s own fields. **Copy Defaults to Custom** and **Copy Online Information to Custom** replace this draft. Switching modes keeps the draft. Fetch details first to copy online values. |
+
+Names, thumbnails and visibility are independent. New avatars default to **Private**. Existing IDs keep their visibility unless you change it on that row. Choosing a name match always keeps the online information, visibility and thumbnail. For a manual ID, use **Fetch Information for This ID** in recovery. Confirm the destination before replacing anything.
+
+Before building, review each destination, the resulting fields, public count and any changes. Making an avatar public or removing warnings requires explicit confirmation. Only share assets you have permission to share. VRChat-locked warnings and system tags are preserved. The first eligible platform applies changes once. Successful updates return to keeping online information and visibility. The SDK can save changes before the bundle finishes, so recheck online after failure or cancellation.
+
+SDK 3.10.7 can omit styles when reserving an ID or when only styles changed. Upload Studio checks affected uploads and uses the SDK’s `UpdateAvatarInfo` with the current online record if the reviewed styles are missing and the other reviewed fields still match. If verification fails after upload, check the reported ID in the SDK. The row stops without automatically repeating the upload or saving an ID to the prefab.
+
+一覧の上の「アバター情報の既定値」で説明、スタイル、作者タグ、コンテンツ警告を設定します。新規アバターの初期設定は既定値・非公開です。既存 ID ではモデルを更新し、情報と公開範囲は変更を指定しない限り維持します。「既定の情報を使用」「個別に設定」を選ぶと全プラットフォームで編集可能な項目が置き換わり、空欄の値は削除されます。名前とサムネイルは共有しません。警告は自動判定されません。公開への変更や警告の削除はビルド前に確認が必要です。アップロードに失敗しても変更が残る場合があるため、再試行前にオンラインの状態を確認してください。
 
 ### Possible Duplicate Avatars / 重複の可能性があるアバター
 
@@ -29,8 +47,8 @@ Sign in to the VRChat SDK. For new uploads, **Precheck** and **Build & Upload** 
 
 The batch reads the account list again and resolves all name matches **before** upload review, SDK agreements, builds or platform switches. If it cannot complete this check, it stops before building. Batches with only known IDs do not need the list. **Retry as New** also checks names.
 
-- **Use Existing ID** selects one online destination. Compare the name, ID and thumbnail when available. The update keeps its online name and image. Uploading applies the ID to a scene instance. A prefab upload uses a temporary instance and leaves the asset unchanged. An ID already assigned to another queued source or selected for another update cannot be chosen twice.
-- **Create New Anyway** explicitly creates a separate private avatar after review.
+- **Use Existing ID** selects one online destination. Compare the name, ID and thumbnail when available. The update keeps its online name, information, visibility and image. Uploading applies the ID to a scene instance. A prefab upload uses a temporary instance and leaves the asset unchanged. An ID already assigned to another queued source or selected for another update cannot be chosen twice.
+- **Create New Anyway** explicitly creates a separate avatar after review.
 - **Skip Avatar** unchecks that entry.
 
 Precheck never sets a Blueprint ID on the source. **Clear Decision** in the expanded row lets you reconsider. Decisions are temporary. The tool checks the account, source and current matches again before reusing a decision. Online names and thumbnails are for comparison only. The SDK can still prompt during creation of a new ID.
@@ -116,7 +134,7 @@ Open **Copyright & SDK Consent** in the main window or batch review. **Open the 
 
 ### Update a different existing avatar
 
-Expand **Upload Results & Recovery** after the batch. The list retains new upload attempts, including failed ones. Check the returned ID online. Paste an existing Blueprint ID owned by the signed-in account, click **Upload** for that row and review the destination. Typing an ID never starts an upload. Updating an existing ID replaces that avatar's content. It does not delete the newly created private avatar.
+Expand **Upload Results & Recovery** after the batch. The list retains new upload attempts, including failed ones. Check the returned ID online. Paste an existing Blueprint ID owned by the signed-in account, click **Upload** for that row and review the destination. Typing an ID never starts an upload. Updating an existing ID replaces that avatar's content. It does not delete the newly created avatar.
 
 Scene uploads use the scene instance. Save your scene to keep ID or visibility changes. Prefab uploads use temporary instances. The manual ID stays local unless you enable **Also save the ID to the prefab after success**. Removing a row also removes its local history.
 

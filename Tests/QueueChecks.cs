@@ -210,7 +210,7 @@ namespace Faey.Uploads
             Check(prefab.Blueprint == data.ID, "Persist ID");
             ReplacementChecks(prefab,data);
             Batch.SetId(prefab.source,"");
-            Check(prefab.ReconcileThumbnail() && prefab.Mode("") == ThumbnailMode.Automatic,"Detach clears request");
+            Check(prefab.ReconcileDestination() && prefab.Mode("") == ThumbnailMode.Automatic,"Detach clears request");
             var sceneRow = q.rows[1];
             Batch.SetId(b,"");
             try
@@ -290,8 +290,65 @@ namespace Faey.Uploads
             Check(prefab.error == L10n.T("useList") && prefab.FailureLog == "original failure","Preserve failure on precheck");
             q.rows[2].customName = "  日曜日  ";
             q.rows[2].framing = frame;
+            InformationChecks(q);
             q.Store();
             Debug.Log("QUEUE PASS");
+        }
+
+        static void InformationChecks(UploadQueue q)
+        {
+            var row = new Row();
+            var shared = q.defaultInfo = new AvatarInfo
+            {
+                description = "テスト", primary = "A", secondary = "B", tags = new() { "tag" },
+                warnings = new() { "content_sex" }
+            };
+            var fresh = new VRCAvatar { Name = "New", ReleaseStatus = "private", Tags = new() };
+            var create = InfoPlan.Create(row,fresh,false,false,shared);
+            Check(create.mode == InfoMode.Defaults && create.release == "private" &&
+                create.Apply(fresh).Tags.SequenceEqual(new[]{"author_tag_tag","content_sex"}),"Private creation defaults");
+            row.customInfo = shared.Copy();
+            row.customInfo.tags.Clear();
+            row.customInfo.warnings.Clear();
+            row.SelectInfo("",false,InfoMode.Custom,Visibility.Public);
+            Check(InfoPlan.Create(row,fresh,false,false,shared).Publishing && shared.tags.Count == 1 &&
+                shared.warnings.Count == 1,"Public creation and independent custom draft");
+            var data = new VRCAvatar { ID = "id", Name = "Online", Description = "Old", ReleaseStatus = "private",
+                Tags = new() { "author_tag_old","system","content_horror","content_other" } };
+            var keep = InfoPlan.Create(row,data,false,false,shared);
+            Check(!keep.Changed && keep.Apply(data).Tags == data.Tags,"Updates preserve all fields");
+            row.SelectInfo("id",false,InfoMode.Defaults,Visibility.Public);
+            Check(!InfoPlan.Create(row,data,false,true,shared).Changed && !InfoPlan.Create(row,data,true,false,shared).Changed &&
+                row.Information("other") == InfoMode.Keep && row.Access("other") == Visibility.Keep,"ID and route isolation");
+            var plan = InfoPlan.Create(row,data,false,false,shared);
+            var saved = JsonUtility.FromJson<InfoPlan>(JsonUtility.ToJson(plan));
+            var changed = saved.Apply(data);
+            Check(saved.Publishing && saved.Removed != "" && changed.Name == "Online" && changed.Styles.Secondary == "B" &&
+                changed.Description == "テスト" && changed.Tags.SequenceEqual(new[]{"system","content_other","author_tag_tag","content_sex"}) &&
+                data.Tags.Contains("author_tag_old"),"Reviewed changes persist across platform switches without mutating input");
+            var priorStyles = InfoPlan.styles;
+            try
+            {
+                InfoPlan.styles = new() { new() { StyleName = "A", ID = "styleA" }, new() { StyleName = "B", ID = "styleB" } };
+                changed.Styles = default;
+                var correction = saved.StyleCorrection(changed);
+                Check(correction.Styles.Primary == "styleA" && correction.Styles.Secondary == "styleB" &&
+                    correction.Tags == changed.Tags && correction.ReleaseStatus == "public","Style-only SDK correction uses IDs");
+                changed.Description = "Someone edited this";
+                bool blocked = false;
+                try { saved.StyleCorrection(changed); } catch (InvalidOperationException) { blocked = true; }
+                Check(blocked,"No style correction after another online edit");
+            }
+            finally { InfoPlan.styles = priorStyles; }
+            data.Tags.Add("admin_content_reviewed");
+            bool rejected = false;
+            try { saved.Apply(data); } catch (InvalidOperationException) { rejected = true; }
+            Check(rejected && InfoPlan.Create(row,data,false,false,shared).Removed == "","Moderation locks and drift");
+            Check(AvatarInfo.Normalize(" Hi There ") == "hi_there" && !shared.CanAdd("tag") &&
+                !shared.CanAdd("a,b") && !new AvatarInfo { tags = Enumerable.Range(0,10).Select(i => i.ToString()).ToList() }.CanAdd("x"),
+                "Author tag rules");
+            q.rows[2].customInfo = row.customInfo;
+            q.rows[2].SelectInfo(q.rows[2].manualId,true,InfoMode.Custom,Visibility.Private);
         }
 
         static void NameChecks(GameObject scene,GameObject prefab,string id)
@@ -515,13 +572,13 @@ namespace Faey.Uploads
             Check(Batch.Check(row) == "" && row.image.Length > 0,"Unused custom retained");
             var item = new PlatformPlan.Item(row,id);
             Batch.SetId(row.source,"other");
-            Check(!item.Matches(row) && row.Mode("other") == ThumbnailMode.Keep && row.ReconcileThumbnail(),"Changed ID");
+            Check(!item.Matches(row) && row.Mode("other") == ThumbnailMode.Keep && row.ReconcileDestination(),"Changed ID");
             Batch.SetId(row.source,id);
             Check(row.Mode(id) == ThumbnailMode.Keep,"Returning to old ID does not rearm");
             row.SelectMode(id,ThumbnailMode.Custom,true);
             Check(Batch.Check(row,id) == L10n.T("image"),"Manual custom validation");
             row.manualId = "other";
-            Check(row.ReconcileThumbnail() && row.Mode(id,true) == ThumbnailMode.Keep,"Manual ID change");
+            Check(row.ReconcileDestination() && row.Mode(id,true) == ThumbnailMode.Keep,"Manual ID change");
             row.manualId = id;
             row.SelectMode(id,ThumbnailMode.Automatic,true);
             item = new PlatformPlan.Item(row,id,true);
@@ -560,6 +617,9 @@ namespace Faey.Uploads
         public static void Reload()
         {
             var q = UploadQueue.instance;
+            Check(q.defaultInfo.description == "テスト" && q.defaultInfo.tags.Single() == "tag" &&
+                q.rows[2].customInfo.tags.Count == 0 && q.rows[2].Information(q.rows[2].manualId,true) == InfoMode.Custom &&
+                q.rows[2].Access(q.rows[2].manualId,true) == Visibility.Private,"Project and row information persists");
             Check(q.saveNewPrefabIds && q.retries == 2 && q.rows[2].FailureLog == "original failure",
                 "Write-back, retries and last failure persist");
             Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
