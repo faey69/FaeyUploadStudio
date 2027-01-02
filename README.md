@@ -1,8 +1,16 @@
-# Faey Upload Studio
+# Faey Upload Studio 1.0.0
 
 Build and upload VRChat avatars in sequence from the Unity Editor. Queue scene avatars alongside prefab assets and keep your order as you add more outfits.
 
+[日本語ガイド・English guide](GUIDE.md) · [変更履歴・Changelog](CHANGELOG.md)
+
+シーンやプレハブの VRChat アバターを順番にアップロードする Unity エディター拡張です。既存 ID への送信はモデルを上書きします。送信先を確認し、SDK の権利確認にはご自身で回答してください。
+
 ## Install
+
+**Choose one installation method.** For the native download, remove any previous Git or disk installation in Package Manager, let Unity recompile and import every item in FaeyUploadStudio-1.0.0.unitypackage. The installer adds Assets/Faey/UploadStudio. Remove just that folder before switching back to UPM. Keep UserSettings private. See the [guide](GUIDE.md) for upgrade, removal and recovery.
+
+**Git or local package**
 
 Use a VRChat Avatars project with Unity 2022.3.22f1 and the VRChat Avatars SDK 3.10.7. In **Window → Package Manager → + → Add package from git URL**, paste
 
@@ -127,7 +135,7 @@ Open **Copyright & SDK Consent** in the main window or batch review. **Open the 
 
 > The modal only appears once per Unity Editor session and content ID.
 
-**Faey’s interpretation** is that you need to decide for each avatar ID in each Unity session. This is why we ask the SDK to check existing IDs individually upfront and leave new IDs to the SDK during creation. Upload Studio never accepts the agreement for you. We use the [public SDK](https://creators.vrchat.com/sdk/public-sdk-api/). This is an independent tool. Review the [Terms of Service](https://hello.vrchat.com/legal), particularly sections 8.4 on content rights and 13.2 on prohibited conduct including automated access, and the [SDK License](https://hello.vrchat.com/legal/sdk) when deciding whether to use it.
+**Faey’s interpretation** is that you need to decide for each avatar ID in each Unity session. This is why we ask the SDK to check existing IDs individually upfront and leave new IDs to the SDK during creation. Upload Studio never accepts the agreement for you. We use the [public SDK](https://creators.vrchat.com/sdk/public-sdk-api/). This independent tool has no VRChat endorsement. SDK availability alone does not establish permission for every automated workflow. Review the [Terms of Service](https://hello.vrchat.com/legal), particularly sections 8.4 on content rights and 13.2 on prohibited conduct including automated access, and the [SDK License](https://hello.vrchat.com/legal/sdk) when deciding whether to use it.
 
 **Faey の解釈**では、Unity のセッションごと、アバター ID ごとにご自身で権利を確認する必要があります。そのため、既存 ID はビルド前に SDK で一件ずつ確認し、新規 ID は作成時に SDK で確認します。本ツールが同意を代行することはありません。メイン画面または一括処理の確認画面で「著作権と SDK の同意確認」を開くと、インストール済み SDK の原文を直接確認できます。利用の判断にあたっては、上記の利用規約（特に 8.4 と 13.2）および SDK ライセンスをご確認ください。
 
