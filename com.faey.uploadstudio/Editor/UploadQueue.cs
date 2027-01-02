@@ -19,6 +19,7 @@ namespace Faey.Uploads
         public bool needsId, writeBack;
         public string manualId, createdId;
         public string key, label, image, error, remote, remoteId;
+        public Framing framing;
         public bool included = true;
         public double seconds;
         public Platforms completed;

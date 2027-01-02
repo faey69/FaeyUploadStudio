@@ -102,6 +102,13 @@
     {"key":"upload.capture.reset","value":"自動撮影に戻す"},
     {"key":"upload.capture.preview","value":"サムネイルをプレビュー"},
     {"key":"upload.capture.close","value":"プレビューを閉じる"},
+    {"key":"upload.capture.controls","value":"ホイールでズーム、ドラッグで位置を調整、右ドラッグで回転します。変更はアバターごとに自動保存されます。"},
+    {"key":"upload.capture.zoom","value":"ズーム"},
+    {"key":"upload.capture.horizontal","value":"左右の位置"},
+    {"key":"upload.capture.vertical","value":"上下の位置"},
+    {"key":"upload.capture.yaw","value":"左右の回転 (°)"},
+    {"key":"upload.capture.pitch","value":"上下の回転 (°)"},
+    {"key":"upload.capture.restore","value":"構図をリセット"},
     {"key":"upload.message.close.tooltip","value":"メッセージを閉じる"},
     {"key":"upload.capture.graphics","value":"自動撮影にはグラフィックスデバイスが必要です。PNG または JPEG を指定してください。"},
     {"key":"upload.capture.empty","value":"表示できるメッシュがありません。アバターを確認するか、PNG または JPEG を指定してください。"}

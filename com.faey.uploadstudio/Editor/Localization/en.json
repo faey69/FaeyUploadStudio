@@ -102,6 +102,13 @@
     {"key":"upload.capture.reset","value":"Use Automatic Capture"},
     {"key":"upload.capture.preview","value":"Preview Thumbnail"},
     {"key":"upload.capture.close","value":"Close Preview"},
+    {"key":"upload.capture.controls","value":"Scroll to zoom. Drag to move the avatar. Right-drag to rotate. Changes save automatically for this avatar."},
+    {"key":"upload.capture.zoom","value":"Zoom"},
+    {"key":"upload.capture.horizontal","value":"Horizontal"},
+    {"key":"upload.capture.vertical","value":"Vertical"},
+    {"key":"upload.capture.yaw","value":"Yaw (°)"},
+    {"key":"upload.capture.pitch","value":"Pitch (°)"},
+    {"key":"upload.capture.restore","value":"Reset Framing"},
     {"key":"upload.message.close.tooltip","value":"Close message"},
     {"key":"upload.capture.graphics","value":"Automatic capture needs a graphics device. Select a PNG or JPEG instead."},
     {"key":"upload.capture.empty","value":"No visible avatar mesh found. Check the avatar or select a PNG or JPEG."}

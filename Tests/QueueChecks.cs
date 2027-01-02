@@ -262,6 +262,13 @@ namespace Faey.Uploads
             A.ImportAsset(file,ImportAssetOptions.ForceUpdate);
             Check(UploadQueue.Missing(A.LoadAssetAtPath<GameObject>(file)), "Missing script");
             A.MoveAsset(file,root + "/Sub/Broken.prefab");
+            var frame = new Framing();
+            Check(frame.Zoom == 1, "Default framing");
+            frame.Zoom = 2;
+            frame.Drag(new Vector2(50,-25),200,false);
+            frame.Drag(new Vector2(200,120),200,true);
+            Check(frame.x == .25f && frame.y == .125f && frame.yaw == -160 && frame.pitch == 90,"Pan and orbit");
+            q.rows[2].framing = frame;
             q.Store();
             Debug.Log("QUEUE PASS");
         }
@@ -270,6 +277,9 @@ namespace Faey.Uploads
         {
             var q = UploadQueue.instance;
             Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
+            var frame = q.rows[2].framing;
+            Check(frame.Zoom == 2 && frame.x == .25f && frame.y == .125f && frame.yaw == -160 &&
+                frame.pitch == 90 && q.rows[1].framing.Zoom == 1,"Independent framing persists");
             Check(q.platforms == (Platforms.PC | Platforms.Android),"Platforms persist");
             Check(q.SceneBackground && q.background == Color.red,"Scene preference persisted");
             q.SceneBackground = false;
@@ -388,6 +398,19 @@ namespace Faey.Uploads
                 System.IO.File.WriteAllBytes(path + ".png",png);
             }
             Check(!System.IO.File.Exists(file), "Temporary PNG cleanup");
+            row.framing = new Framing { Zoom = 1.4f, x = -.4f, y = .2f, yaw = 60, pitch = 15 };
+            var framed = AvatarThumbnail.Render(prefab,Color.blue,row.framing);
+            using (var image = new AvatarThumbnail(row,Color.blue))
+            {
+                var bytes = System.IO.File.ReadAllBytes(image.FileName);
+                Check(bytes.SequenceEqual(framed.EncodeToPNG()),"Upload matches adjusted preview");
+                Check(!bytes.SequenceEqual(System.IO.File.ReadAllBytes(path + ".png")),"Adjusted image differs");
+            }
+            UnityEngine.Object.DestroyImmediate(framed);
+            row.framing = default;
+            using (var image = new AvatarThumbnail(row,Color.blue))
+                Check(System.IO.File.ReadAllBytes(image.FileName).SequenceEqual(System.IO.File.ReadAllBytes(path + ".png")),
+                    "Reset restores full-body PNG");
             A.ImportAsset(path + ".png");
             row.image = A.AssetPathToGUID(path + ".png");
             using (var image = new AvatarThumbnail(row,Color.red))
