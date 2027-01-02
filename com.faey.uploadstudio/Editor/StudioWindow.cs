@@ -17,6 +17,8 @@ namespace Faey.Uploads
         int generation;
         Texture2D portrait;
         Row portraitRow;
+        int dragControl, dragButton;
+        bool refreshPortrait;
         int hiddenMessage = -1;
         Row[] hiddenFresh;
 
@@ -27,16 +29,25 @@ namespace Faey.Uploads
             bool open = PreviewOpen(row);
             ClearPortrait();
             if (open) return;
+            RenderPortrait(row);
+        }
+
+        void RenderPortrait(Row row)
+        {
+            refreshPortrait = false;
             try
             {
-                portrait = AvatarThumbnail.Render(row.source,Q.SolidBackground);
+                var next = AvatarThumbnail.Render(row.source,Q.SolidBackground,row.framing);
+                if (portrait) DestroyImmediate(portrait);
+                portrait = next;
                 portraitRow = row;
             }
-            catch (Exception e) { Batch.Message = e.Message; }
+            catch (Exception e) { ClearPortrait(); Batch.Message = e.Message; }
         }
 
         void ClearPortrait()
         {
+            EndDrag();
             if (portrait) DestroyImmediate(portrait);
             portrait = null;
             portraitRow = null;
@@ -78,7 +89,13 @@ namespace Faey.Uploads
         }
 
         void OnInspectorUpdate() => Repaint();
-        void OnLostFocus() => hot = false;
+        void OnLostFocus() { hot = false; EndDrag(); }
+
+        void EndDrag()
+        {
+            if (dragControl != 0 && GUIUtility.hotControl == dragControl) GUIUtility.hotControl = 0;
+            dragControl = 0;
+        }
         void OnGUI()
         {
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
@@ -368,11 +385,76 @@ namespace Faey.Uploads
                 return;
             }
             if (GUILayout.Button(T(PreviewOpen(r) ? "capture.close" : "capture.preview"))) TogglePreview(r);
-            if (PreviewOpen(r))
+            if (!PreviewOpen(r)) return;
+            var area = GUILayoutUtility.GetRect(0,210,GUILayout.ExpandWidth(true));
+            float height = Mathf.Min(area.height,area.width * .75f);
+            var rect = new Rect(0,0,height * 4 / 3,height) { center = area.center };
+            ref var frame = ref r.framing;
+            EditorGUI.BeginChangeCheck();
+            HandlePreview(rect,ref frame);
+            GUILayout.Label(T("capture.controls"),EditorStyles.wordWrappedMiniLabel);
+            frame.Zoom = Slider("zoom",frame.Zoom,.5f,8);
+            frame.x = Slider("horizontal",frame.x,-Framing.PanLimit,Framing.PanLimit);
+            frame.y = Slider("vertical",frame.y,-Framing.PanLimit,Framing.PanLimit);
+            frame.yaw = Slider("yaw",frame.yaw,-180,180);
+            frame.pitch = Slider("pitch",frame.pitch,-90,90);
+            if (GUILayout.Button(T("capture.restore")))
             {
-                var rect = GUILayoutUtility.GetRect(0,180,GUILayout.ExpandWidth(true));
-                GUI.DrawTexture(rect,portrait,ScaleMode.ScaleToFit);
+                frame = default;
+                GUI.changed = true;
             }
+            if (EditorGUI.EndChangeCheck())
+            {
+                refreshPortrait = true;
+                Repaint();
+            }
+            if (Event.current.type == EventType.Repaint)
+            {
+                if (refreshPortrait) RenderPortrait(r);
+                if (portrait) GUI.DrawTexture(rect,portrait);
+            }
+        }
+
+        static float Slider(string key, float value, float min, float max)
+        {
+            using var line = new EditorGUILayout.HorizontalScope();
+            GUILayout.Label(T("capture." + key),GUILayout.Width(92));
+            return EditorGUILayout.Slider(value,min,max);
+        }
+
+        void HandlePreview(Rect rect, ref Framing frame)
+        {
+            int id = GUIUtility.GetControlID(FocusType.Passive,rect);
+            var e = Event.current;
+            if (dragControl == id && GUIUtility.hotControl == id)
+            {
+                if (e.rawType == EventType.MouseUp || e.type == EventType.Ignore || !GUI.enabled)
+                {
+                    EndDrag();
+                    if (e.type == EventType.MouseUp) e.Use();
+                }
+                else if (e.type == EventType.MouseDrag && rect.height > 0)
+                {
+                    frame.Drag(e.delta,rect.height,dragButton == 1);
+                    GUI.changed = true;
+                    e.Use();
+                }
+                return;
+            }
+            if (!GUI.enabled || GUIUtility.hotControl != 0 || !rect.Contains(e.mousePosition)) return;
+            if (e.type == EventType.ScrollWheel)
+            {
+                frame.Zoom *= Mathf.Pow(1.05f,-e.delta.y);
+                GUI.changed = true;
+                e.Use();
+            }
+            else if (e.type == EventType.MouseDown && (e.button == 0 || e.button == 1))
+            {
+                dragControl = GUIUtility.hotControl = id;
+                dragButton = e.button;
+                e.Use();
+            }
+            else if (e.type == EventType.ContextClick) e.Use();
         }
 
         void StartBatch(Row manual)

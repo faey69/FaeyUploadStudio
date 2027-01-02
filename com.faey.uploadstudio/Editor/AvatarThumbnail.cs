@@ -9,6 +9,33 @@ using static Faey.Uploads.L10n;
 
 namespace Faey.Uploads
 {
+    [Serializable]
+    internal struct Framing
+    {
+        // Zero-initialized rows, including queues saved before framing, use the original view.
+        [SerializeField] float zoomOffset;
+        public float Zoom
+        {
+            get => 1 + zoomOffset;
+            set => zoomOffset = Mathf.Clamp(value,.5f,8f) - 1;
+        }
+        public const float PanLimit = 1.5f;
+        public float x, y, yaw, pitch;
+
+        public void Drag(Vector2 delta, float height, bool rotate)
+        {
+            if (rotate)
+            {
+                yaw = Mathf.Repeat(yaw + delta.x + 180,360) - 180;
+                pitch = Mathf.Clamp(pitch + delta.y,-90,90);
+                return;
+            }
+            float scale = 2 / (height * Zoom);
+            x = Mathf.Clamp(x + delta.x * scale,-PanLimit,PanLimit);
+            y = Mathf.Clamp(y - delta.y * scale,-PanLimit,PanLimit);
+        }
+    }
+
     internal sealed class AvatarThumbnail : IDisposable
     {
         const int Width = 800, Height = 600;
@@ -32,7 +59,7 @@ namespace Faey.Uploads
                 return;
             }
 
-            var texture = Render(row.source,background);
+            var texture = Render(row.source,background,row.framing);
             try
             {
                 FileName = Path.Combine(Application.temporaryCachePath,"FaeyUpload-" + Guid.NewGuid().ToString("N") + ".png");
@@ -52,7 +79,7 @@ namespace Faey.Uploads
 
         // Keep the copy inactive. Submit its visible meshes explicitly so cameras, lights,
         // scripts and unrelated scene objects cannot participate in the portrait.
-        public static Texture2D Render(GameObject source, Color? background)
+        public static Texture2D Render(GameObject source, Color? background, Framing framing = default)
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 throw new InvalidOperationException(T("capture.graphics"));
@@ -116,12 +143,15 @@ namespace Faey.Uploads
                 if (!found || !(halfHeight > 0) || float.IsInfinity(halfHeight))
                     throw new InvalidOperationException(T("capture.empty"));
                 camera.orthographic = true;
-                camera.orthographicSize = halfHeight;
+                camera.orthographicSize = halfHeight / framing.Zoom;
                 camera.aspect = Aspect;
                 camera.nearClipPlane = .01f;
-                camera.farClipPlane = 2 * bounds.extents.z + 2 * halfHeight + 2;
-                camera.transform.SetPositionAndRotation(bounds.center + Vector3.forward * (camera.farClipPlane / 2),
-                    Quaternion.Euler(0,180,0));
+                // Enclose the full mesh at any orbit angle. Pan in the camera plane.
+                float distance = bounds.extents.magnitude + 1;
+                camera.farClipPlane = 2 * distance;
+                var rotation = Quaternion.Euler(framing.pitch,180 + framing.yaw,0);
+                var offset = new Vector3(-framing.x * halfHeight,-framing.y * halfHeight,-distance);
+                camera.transform.SetPositionAndRotation(bounds.center + rotation * offset,rotation);
                 camera.backgroundColor = clearColor;
                 camera.clearFlags = sky ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
                 if (sky) camera.gameObject.AddComponent<Skybox>().material = sky;

@@ -27,9 +27,15 @@ Click **×** beside a notice to dismiss it. Dismissing a warning or error leaves
 
 ## Thumbnails
 
-Click **Close Preview** or collapse the row to close its thumbnail preview.
+For a new avatar, expand its row and click **Preview Thumbnail**. The default is an 800 × 600 full-body front view.
 
-New avatars get an automatic 800 × 600 front view. Expand a row and click **Preview Thumbnail** to check the framing. By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved. For a custom image, select a PNG or JPEG under **Custom Thumbnail**. **Use Automatic Capture** clears that choice. Updates keep the existing online image.
+- Scroll over the image to zoom, drag to move the avatar in the frame, or right-drag to rotate the view.
+- Use the sliders for finer adjustments. **Reset Framing** restores the default view for this avatar.
+- Framing saves automatically with each queue entry. **Close Preview** or collapse the row when done. Removing the entry discards its framing.
+
+新規アバターの行を展開し、**サムネイルをプレビュー** をクリックします。初期設定では正面から全身を 800 × 600 で撮影します。画像の上でホイールを回すとズーム、ドラッグすると位置の調整、右ドラッグすると回転ができます。スライダーで微調整できます。構図はキューの項目ごとに自動保存され、行を閉じても保持されます。**構図をリセット** で初期設定に戻ります。キューから項目を削除すると、その構図も削除されます。
+
+By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved. For a custom image, select a PNG or JPEG under **Custom Thumbnail**. **Use Automatic Capture** clears that choice and restores the saved framing. Updates keep the existing online image.
 
 The camera frames visible meshes and accessories on an isolated copy, even for an inactive root or Project prefab. Hidden children, particles and changes made by build-time plugins are excluded. Use a custom image if the preview differs from the finished avatar. The image is rendered again at upload time. The temporary PNG is removed after the attempt.
 
