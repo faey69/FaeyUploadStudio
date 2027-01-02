@@ -115,6 +115,7 @@ namespace Faey.Uploads
             var data = new VRCAvatar { ID = "avtr_12345678-1234-1234-1234-123456789012" };
             NameChecks(a,z,data.ID);
             RecoveryChecks(a,z,data.ID);
+            AgreementPanelChecks();
             AgreementChecks(a,b,z,data.ID);
             WriteBackChecks(root,z,data.ID);
             Check(Batch.Confirmed(null,data.ID,data.ID) && Batch.Confirmed(data.ID,data.ID,data.ID) &&
@@ -517,6 +518,22 @@ namespace Faey.Uploads
                 Error((System.Net.HttpStatusCode)429) == "lookup.unknown","Only 404 permits manual absence review");
             Check(Batch.Lookup("invalid","me",_ => throw new Exception()).Result.state == "badId",
                 "Invalid ID rejected locally");
+        }
+
+        static void AgreementPanelChecks()
+        {
+            var root = new UnityEngine.UIElements.VisualElement();
+            Check(AgreementWatch.Find(null) == null && AgreementWatch.Find(root) == null,"Missing panel and native dialog");
+            var other = new VRC.SDKBase.Editor.Elements.Modal("Other","Unrelated",root);
+            root.Add(other);
+            other.Open();
+            var agreement = new VRC.SDKBase.Editor.Elements.Modal("Test",VRC.SDKBase.VRCCopyrightAgreement.AgreementText,root);
+            root.Add(agreement);
+            Check(AgreementWatch.Find(root) == null,"Ignore unrelated and closed dialogs");
+            agreement.Open();
+            Check(AgreementWatch.Find(root) == agreement && agreement.IsOpen,"Detect SDK dialog without responding");
+            agreement.Close();
+            Check(AgreementWatch.Find(root) == null && other.IsOpen,"No stale prompt after dismissal");
         }
 
         static void AgreementChecks(GameObject fresh,GameObject existing,GameObject asset,string id)

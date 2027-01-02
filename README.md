@@ -107,6 +107,10 @@ Each new avatar uses one SDK-assigned ID across platforms. Expand a row to see c
 
 Both new avatars and updates use the VRChat SDK’s public `BuildAndUpload` method. Keep the SDK Builder visible and respond to any ownership or other prompts there or in Unity. Continuing the review does not grant consent. The SDK assigns new IDs and may clear them after a failed build or declined agreement.
 
+When the SDK displays its copyright agreement inside Builder, Upload Studio brings the SDK tab forward once for that prompt. Answer at the bottom of Builder. If you switch away, **Show VRChat SDK** returns to the panel during checks and uploads. The SDK may also show a separate Unity dialog. Check the upload destination in Upload Studio, since Builder’s selected avatar may be different. Switching tabs never accepts an agreement.
+
+SDK の Builder 内に権利確認が表示されると、その確認ごとに一度だけ SDK タブが前面に出ます。Builder 下部でご自身で回答してください。別のタブに移動した場合は「VRChat SDK を表示」で戻れます。Unity のダイアログで確認を求められる場合もあります。Builder の選択と異なることがあるため、アップロード先は Upload Studio で確認してください。タブの切り替えで同意することはありません。
+
 For existing IDs, including manual destinations, Upload Studio invokes the [public SDK](https://creators.vrchat.com/sdk/public-sdk-api/) agreement check in queue order before the first build or platform switch. Check the current name and ID in Upload Studio. Answer each prompt yourself. A declined or unverified upfront agreement stops the batch before any builds. VRChat manages consent per ID and Unity session and may prompt again. New avatars receive an ID inside the SDK creation flow, so their prompts can still appear during the batch.
 
 既存 ID（手動指定を含む）の権利確認は、最初のビルドやプラットフォーム切り替えの前にキューの順番で行います。Upload Studio に表示される名前と ID を確認し、VRChat SDK の各ダイアログにご自身で回答してください。事前確認を拒否した場合や確認できなかった場合は、ビルドを開始しません。Unity の再起動後などに再確認を求められる場合があります。新規アバターは作成時に ID が発行されるため、一括処理の途中で確認が表示されることがあります。
