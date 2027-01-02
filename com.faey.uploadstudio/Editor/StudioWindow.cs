@@ -669,6 +669,13 @@ namespace Faey.Uploads
                 EditorStyles.wordWrappedLabel);
             if (Batch.Active?.status == "consent")
                 GUILayout.Label(Batch.Active.remote + "\n" + Batch.Active.remoteId,EditorStyles.wordWrappedLabel);
+            if (Batch.Active?.status is "consent" or "running")
+            {
+                if (AgreementWatch.Waiting)
+                    EditorGUILayout.HelpBox(T("consent.waiting",Batch.Active.label),MessageType.Warning);
+                using var sdk = new EditorGUI.DisabledScope(!VRCSdkControlPanel.window);
+                if (GUILayout.Button(T("consent.show"))) AgreementWatch.ShowPanel();
+            }
             using var line = new EditorGUILayout.HorizontalScope();
             if (Batch.Until > Batch.Now && GUILayout.Button(T("now",(int)Math.Ceiling(Batch.Until-Batch.Now)))) Batch.Until = 0;
             using (new EditorGUI.DisabledScope(Batch.Active == null))

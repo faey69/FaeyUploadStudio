@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.UIElements;
+using Modal = VRC.SDKBase.Editor.Elements.Modal;
 using VRC.Core;
 using VRC.SDK3A.Editor;
 using VRC.SDKBase;
@@ -15,6 +17,57 @@ using static Faey.Uploads.L10n;
 
 namespace Faey.Uploads
 {
+    // Observe only while the SDK owns an upload or agreement check. The SDK
+    // creates and handles its own dialog, including any native Unity fallback.
+    internal sealed class AgreementWatch : IDisposable
+    {
+        internal static bool Waiting { get; private set; }
+        Modal current;
+        StudioWindow previous;
+        double next;
+
+        public AgreementWatch() => EditorApplication.update += Poll;
+
+        internal static Modal Find(VisualElement root) => root?.Query<Modal>().Where(m =>
+            m.IsOpen && m.contentContainer.Children().OfType<Label>()
+                .Any(label => label.text == VRCCopyrightAgreement.AgreementText)).First();
+
+        internal static void ShowPanel()
+        {
+            var panel = VRCSdkControlPanel.window;
+            if (panel) panel.Focus();
+        }
+
+        void Poll()
+        {
+            if (EditorApplication.timeSinceStartup < next) return;
+            next = EditorApplication.timeSinceStartup + .25;
+            var panel = VRCSdkControlPanel.window;
+            var prompt = panel ? Find(panel.rootVisualElement) : null;
+            if (prompt == current) return;
+            if (prompt == null) { Clear(); return; }
+            current = prompt;
+            Waiting = true;
+            previous = EditorWindow.focusedWindow as StudioWindow;
+            ShowPanel();
+        }
+
+        void Clear()
+        {
+            current = null;
+            Waiting = false;
+            if (previous && EditorWindow.focusedWindow == VRCSdkControlPanel.window)
+                previous.Focus();
+            previous = null;
+        }
+
+        public void Dispose()
+        {
+            EditorApplication.update -= Poll;
+            Clear();
+        }
+    }
+
     internal static class Batch
     {
         static UploadQueue Q => UploadQueue.instance;
@@ -428,7 +481,7 @@ namespace Faey.Uploads
                         pipeline.blueprintId = item.destination;
                     }
                     if (!pipeline || pipeline.blueprintId != item.destination) throw new Exception(T("owner"));
-                    await prompt(pipeline,data);
+                    using (new AgreementWatch()) await prompt(pipeline,data);
                     cts.Token.ThrowIfCancellationRequested();
                     if (!ready() || !item.Matches(row)) throw new Exception(T("owner"));
                     row.status = "ready";
@@ -734,6 +787,7 @@ namespace Faey.Uploads
             builder.OnSdkUploadSuccess += Success;
             try
             {
+                using var watch = new AgreementWatch();
                 await builder.BuildAndUpload(target,PerPlatformOverrides.GetPlatformOverrides(target),data,thumbnailPath,token);
                 if (!pipeline || !Confirmed(data.ID,pipeline.blueprintId,confirmed))
                     throw new UnconfirmedUploadException();
