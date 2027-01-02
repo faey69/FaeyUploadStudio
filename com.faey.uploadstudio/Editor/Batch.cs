@@ -77,7 +77,7 @@ namespace Faey.Uploads
             {
                 SessionState.EraseString(ReturnMessage);
                 Message = summary;
-                EditorApplication.delayCall += () => ShowResults = Q.rows.Any(row => row.needsId);
+                EditorApplication.delayCall += () => ShowResults = Q.rows.Any(row => row.HasResult);
             }
             if (!Switching) return;
             double deadline = Now + 120;
@@ -163,21 +163,51 @@ namespace Faey.Uploads
             else PrefabUtility.RecordPrefabInstancePropertyModifications(pm);
         }
 
-        internal static string Check(Row r, string manualId = null, ThumbnailMode? reviewed = null)
+        internal static bool ValidId(string id) => id != null && id.StartsWith("avtr_",StringComparison.Ordinal) &&
+            Guid.TryParseExact(id.Substring(5),"D",out _);
+
+        // Never infer absence from a permission error, timeout or empty SDK response.
+        internal static async Task<(string state,string name)> Lookup(string id,string owner,
+            Func<string,Task<VRCAvatar>> get)
+        {
+            if (!ValidId(id)) return ("badId","");
+            if (string.IsNullOrEmpty(owner)) return ("login","");
+            try
+            {
+                var data = await get(id);
+                if (data.ID != id) return ("lookup.unknown","");
+                if (data.AuthorId != owner) return ("lookup.other","");
+                if (data.Lock) return ("sale","");
+                if (data.PendingUpload) return ("lookup.pending","");
+                return ("lookup.found",data.Name);
+            }
+            catch (ApiErrorException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+            { return ("lookup.absent",""); }
+            catch (RequestFailedException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+            { return ("lookup.absent",""); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { return ("lookup.unknown",""); }
+        }
+
+        internal static string Check(Row r, string manualId = null, ThumbnailMode? reviewed = null,
+            PlatformPlan plan = null)
         {
             r.problem = null;
             if (!UploadQueue.Valid(r.Resolve())) return T("missing");
             r.ReconcileThumbnail();
             if (manualId != null)
             {
-                if (!manualId.StartsWith("avtr_",StringComparison.Ordinal) ||
-                    !Guid.TryParseExact(manualId.Substring(5),"D",out _)) return T("badId");
+                if (!ValidId(manualId)) return T("badId");
                 if (Q.rows.Any(o => o != r && o.Blueprint == manualId)) return T("duplicate");
             }
             else if (Q.Duplicate(r)) return T("duplicate");
             r.problem = UploadQueue.Missing(r.source);
             if (r.problem) return T("script",r.problem.name);
-            if (manualId == null && r.Blueprint == "" && r.needsId) return T("useList");
+            if (manualId == null && plan?.retryNew == true)
+            {
+                if (!r.CanRetryNew(plan.owner) || (r.createdId ?? "") != plan.previousId) return T("retry.blocked");
+            }
+            else if (manualId == null && r.Blueprint == "" && r.needsId) return T("useList");
             if ((reviewed ?? r.Mode(manualId ?? r.Blueprint,manualId != null)) == ThumbnailMode.Custom &&
                 !AvatarThumbnail.ValidImage(AvatarThumbnail.OverridePath(r.image))) return T("image");
             return "";
@@ -195,7 +225,7 @@ namespace Faey.Uploads
             attempt <= Mathf.Clamp(retries,0,3) && !string.IsNullOrEmpty(id) &&
             !(error is OwnershipException or ValidationException or BuildBlockedException or UnconfirmedUploadException or LocalSaveException or OperationCanceledException);
 
-        public static void Run(Row manual = null)
+        public static void Run(Row single = null,string retryOwner = null,string previousId = null)
         {
             if (Busy || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
             Q.InitializeTargets();
@@ -204,7 +234,11 @@ namespace Faey.Uploads
             if (issue != "") { Message = issue; return; }
             if (APIUser.CurrentUser == null || !VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out _))
             { Message = T("login"); return; }
-            var candidates = manual == null ? Q.rows.Where(r => r.included) : new[] { manual };
+            bool retryNew = retryOwner != null;
+            if (retryNew && (APIUser.CurrentUser.id != retryOwner || single == null ||
+                !single.CanRetryNew(retryOwner) || (single.createdId ?? "") != previousId))
+            { Message = T("retry.blocked"); return; }
+            var candidates = single == null ? Q.rows.Where(r => r.included) : new[] { single };
             var rows = candidates.Where(r => (r.allowed & selected) != Platforms.None).ToArray();
             if (rows.Length == 0) { Message = T("platform.noMatch"); return; }
             Q.platforms = selected;
@@ -212,7 +246,7 @@ namespace Faey.Uploads
             {
                 owner = APIUser.CurrentUser.id, original = EditorUserBuildSettings.activeBuildTarget,
                 targets = Targets.Selected(Q.platforms), keys = rows.Select(r => r.key).ToArray(),
-                manual = manual != null, start = Now
+                manual = single != null && !retryNew, retryNew = retryNew, previousId = previousId, start = Now
             };
             Execute(plan,true);
         }
@@ -258,7 +292,7 @@ namespace Faey.Uploads
                 try
                 {
                     var manualId = plan.manual ? (row.manualId ?? "").Trim() : null;
-                    var issue = Check(row,manualId);
+                    var issue = Check(row,manualId,plan:plan);
                     if (issue != "") { Fail(row,issue); continue; }
                     var item = new PlatformPlan.Item(row,manualId ?? row.Blueprint,plan.manual);
                     var data = await Details(row,item.destination,plan.owner,cts.Token);
@@ -460,9 +494,15 @@ namespace Faey.Uploads
                 token.ThrowIfCancellationRequested();
                 if (!item.Matches(row) || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                     throw new Exception(T("owner"));
-                var issue = Check(row,overrideId,item.thumbnail);
+                var issue = Check(row,overrideId,item.thumbnail,plan);
                 if (issue != "") throw new Exception(issue);
                 row.status = "review";
+                if (plan.retryNew && !followUp && !string.IsNullOrEmpty(plan.previousId))
+                {
+                    var result = await Lookup(plan.previousId,plan.owner,key => VRCApi.GetAvatar(key,true,token));
+                    token.ThrowIfCancellationRequested();
+                    if (result.state != "lookup.absent") throw new Exception(T("retry.blocked"));
+                }
                 var data = await Details(row,id,plan.owner,token);
                 token.ThrowIfCancellationRequested();
                 if (!item.Matches(row) || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
@@ -525,11 +565,13 @@ namespace Faey.Uploads
                 if (string.IsNullOrEmpty(data.ID))
                 {
                     r.needsId = true;
+                    r.creationOwner = APIUser.CurrentUser?.id;
+                    r.creationConfirmed = false;
                     r.included = false;
                     Q.Store();
                     // The SDK assigns the ID and may clear it again after cancellation.
                     // Read the final value before a temporary prefab instance is destroyed.
-                    try { await upload(target); }
+                    try { await upload(target); r.creationConfirmed = true; }
                     finally
                     {
                         if (target && target.TryGetComponent<PipelineManager>(out var pipeline))

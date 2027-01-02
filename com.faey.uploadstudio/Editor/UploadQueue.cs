@@ -19,7 +19,19 @@ namespace Faey.Uploads
     internal class Row
     {
         public bool needsId, writeBack;
-        public string manualId, createdId;
+        public string manualId, createdId, creationOwner;
+        public bool creationConfirmed;
+        public bool HasResult => needsId || status is "failed" or "success" or "skipped" or "interrupted" ||
+            !string.IsNullOrEmpty(uploadFailure);
+
+        public bool CanRetryNew(string owner) => needsId && source && Blueprint == "" &&
+            !creationConfirmed && completed == Platforms.None && status != "success" &&
+            string.IsNullOrWhiteSpace(manualId) && !string.IsNullOrEmpty(owner) &&
+            (string.IsNullOrEmpty(creationOwner) || owner == creationOwner);
+
+        public string SourceKey => !source ? "missing" : EditorUtility.IsPersistent(source)
+            ? PrefabUtility.GetPrefabAssetType(source) == PrefabAssetType.Variant ? "source.variant" : "source.prefab"
+            : PrefabUtility.IsPartOfPrefabInstance(source) ? "source.instance" : "source.scene";
         public string key, label, image, error, remote, remoteId;
         public string uploadFailure;
         public string FailureLog => string.IsNullOrEmpty(uploadFailure) ? error : uploadFailure;

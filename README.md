@@ -16,12 +16,12 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 
 1. Select a single folder under Assets and click **Refresh**. Only direct child .prefab files with an avatar descriptor on the root qualify. New entries append in asset-path order. Refresh preserves existing order, checkboxes, results and unavailable entries. A removed prefab can return on the next refresh.
 2. You can also drop avatar roots from saved scenes or prefab assets into the blue box. **Scan Scenes** includes inactive objects. Save new scene objects first. **Sort by Hierarchy** places scene avatars first in Hierarchy order. Prefabs keep their relative order. The button is disabled for a prefab-only queue.
-3. Check the avatars to upload. Each row header has **Locate** to select the object, **▲** and **▼** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to use **Detach ID**. This changes the source, including a prefab asset if selected. Record the old ID first.
+3. Check the avatars to upload. Each row header has **Locate** to select the object, **▲** and **▼** to reorder it, and **×** to remove it from the queue. These controls work while the row is collapsed. Expand a row to see whether it is a scene object, a Hierarchy prefab instance, a Project prefab asset or a Project prefab variant. Use **Detach ID** to remove its Blueprint ID. This changes the source, including a prefab asset if selected. Record the old ID first.
 4. An avatar without a Blueprint ID becomes a new private avatar named after the object. Review the warning in the window and again when starting the batch.
 
 **Fetch Details** refreshes the online name and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
 
-**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing, corrupt or unsupported files when Custom Thumbnail is selected. It also flags previous creation attempts that need the manual ID workflow. Neither button builds or uploads an avatar.
+**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing, corrupt or unsupported files when Custom Thumbnail is selected. It also flags earlier creation attempts that need review in **Upload Results & Recovery**. Neither button builds or uploads an avatar.
 
 Click **×** beside a notice to dismiss it. Dismissing a warning or error leaves upload checks and failure logs intact.
 
@@ -61,7 +61,7 @@ Select **PC**, **Android (Quest)** and/or **iOS**. Expand a row to choose its **
 
 Save your work first. Upload Studio processes the queue once per selected platform, starting with PC when selected. Unity may reimport assets and reload scripts between platforms. Keep the same account and SDK Builder open. **Settings → Return to original platform after upload** is on by default. Turn it off to stay on the last target and avoid one more reimport. Only planned target changes resume in the same Editor session. Reopening Unity never starts an upload.
 
-Each new avatar uses one SDK-assigned ID across platforms. Expand a row to see completed platforms. A failed or skipped row stops for the rest of that batch. Earlier uploads remain online. Before retrying, select only the remaining platforms and check the destination ID. Use the manual ID list for a new prefab whose asset has no ID. Prefab write-back and scene deactivation wait for the final selected platform.
+Each new avatar uses one SDK-assigned ID across platforms. Expand a row to see completed platforms. A failed or skipped row stops for the rest of that batch. Earlier uploads remain online. Before retrying, select only the remaining platforms and check the destination ID. Use **Upload Results & Recovery** to verify the saved ID for a prefab whose asset has no ID. Prefab write-back and scene deactivation wait for the final selected platform.
 
 ## Upload
 
@@ -75,13 +75,34 @@ For existing IDs, including manual destinations, Upload Studio invokes the [publ
 
 Successful items become unchecked. **Skip** requests cancellation of the current item. **Stop** also prevents the next one from starting. Some SDK operations must finish before cancellation takes effect. **Start Now** ends the delay. Existing avatar updates can retry up to three times. Ownership refusals and unconfirmed SDK success notifications do not trigger automatic retries. First uploads never retry automatically because a record may already exist. Check VRChat before retrying any interrupted operation. A reserved ID alone does not confirm success.
 
+### Copyright & SDK Consent / 著作権と SDK の同意確認
+
+Open **Copyright & SDK Consent** in the main window or batch review. **Open the agreement in the installed SDK** goes directly to the source of the text shown in Unity. The original English wording comes from `VRCCopyrightAgreement.AgreementText` in `Packages/com.vrchat.base/Editor/VRCSDK/Dependencies/VRChat/VRCCopyrightAgreement.cs`. In SDK 3.10.7 it reads
+
+> By clicking OK, I certify that I have the necessary rights to upload this content and that it will not infringe on any third-party legal or intellectual property rights.
+
+[VRChat’s SDK 3.8.0 release notes](https://creators.vrchat.com/releases/release-3-8-0/#:~:text=The%20modal%20only%20appears) describe the prompt frequency.
+
+> The modal only appears once per Unity Editor session and content ID.
+
+**Faey’s interpretation** is that you need to decide for each avatar ID in each Unity session. This is why we ask the SDK to check existing IDs individually upfront and leave new IDs to the SDK during creation. Upload Studio never accepts the agreement for you. We use the [public SDK](https://creators.vrchat.com/sdk/public-sdk-api/). This is an independent tool. Review the [Terms of Service](https://hello.vrchat.com/legal), particularly sections 8.4 on content rights and 13.2 on prohibited conduct including automated access, and the [SDK License](https://hello.vrchat.com/legal/sdk) when deciding whether to use it.
+
+**Faey の解釈**では、Unity のセッションごと、アバター ID ごとにご自身で権利を確認する必要があります。そのため、既存 ID はビルド前に SDK で一件ずつ確認し、新規 ID は作成時に SDK で確認します。本ツールが同意を代行することはありません。メイン画面または一括処理の確認画面で「著作権と SDK の同意確認」を開くと、インストール済み SDK の原文を直接確認できます。利用の判断にあたっては、上記の利用規約（特に 8.4 と 13.2）および SDK ライセンスをご確認ください。
+
+### Upload Results & Recovery / アップロード結果と復旧
+
+1. Expand **Upload Results & Recovery** to see each result, source type, completed platforms and any failure log. **Copy Failure Log** preserves the last upload failure across local prechecks. Review it for private information before sharing.
+2. For an avatar that started without an ID, click **Verify Saved ID Online**. This reads the saved ID with the signed-in account. It never changes the source or starts an upload. If the avatar exists and is eligible, **Use Existing ID** fills the destination field. Review it before pressing **Upload**. You can also paste a different ID you own.
+3. If the SDK retained no ID, check your avatar list in VRChat yourself. A 404 can also mean the avatar is unavailable to your account. Only choose **Retry as New** after confirming there is no existing avatar. Clear any manual ID first. You’ll review just that entry. Cancelling leaves the creation safeguard in place.
+4. A pending record, wrong owner, Marketplace lock or inconclusive lookup blocks a new attempt for a saved ID. Recheck later. The tool checks a missing saved ID again before requesting creation. If a platform already succeeded, update the existing avatar on the remaining platforms.
+
+「アップロード結果と復旧」で元の種類、完了したプラットフォーム、エラーを確認できます。「保存された ID をオンラインで確認」は照会のみです。「既存 ID を使用」で入力欄に反映し、更新先を確認してください。ID が残っていない場合や 404 が返った場合でも、VRChat のアバター一覧を必ずご自身で確認してください。未作成と確認できた場合に限り、手動入力した ID を消して「新規作成を再試行」を選択してください。一部のプラットフォームで成功している場合は、既存 ID で残りを更新してください。
+
 ### Update a different existing avatar
 
-Expand **Avatars started without IDs** after the batch. The list retains new upload attempts, including failed ones. Check the returned ID online. Paste an existing Blueprint ID owned by the signed-in account, click **Upload** for that row and review the destination. Typing an ID never starts an upload. Updating an existing ID replaces that avatar's content. It does not delete the newly created private avatar.
+Expand **Upload Results & Recovery** after the batch. The list retains new upload attempts, including failed ones. Check the returned ID online. Paste an existing Blueprint ID owned by the signed-in account, click **Upload** for that row and review the destination. Typing an ID never starts an upload. Updating an existing ID replaces that avatar's content. It does not delete the newly created private avatar.
 
 Scene uploads use the scene instance. Save your scene to keep ID or visibility changes. Prefab uploads use temporary instances. The manual ID stays local unless you enable **Also save the ID to the prefab after success**. Removing a row also removes its local history.
-
-If an earlier creation attempt left no ID on the source, check your online avatars before trying again. This safeguard prevents accidental duplicates. **Copy Failure Log** retains the latest upload failure across local prechecks. If you have verified no avatar was created, removing and re-adding the row lets you start fresh but discards its saved settings and history.
 
 ## Responsible use / ご利用にあたって
 
@@ -103,7 +124,7 @@ Faey Upload Studio は VRChat 非公式のツールです。衣装やアクセ�
 
 **Free memory between uploads** is on by default. Unity unloads unused assets and runs garbage collection between avatar tasks. Turn it off to avoid cleanup delays. **Reset** restores both defaults.
 
-**Retry Failed Uploads** sets the number of additional attempts for existing avatars. The default is zero, so a failed upload moves on under **Continue**. Existing projects retain their saved values. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is kept in Unity’s session state until the Editor closes. Only counts and elapsed time are sent. The queue, manual IDs, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
+**Retry Failed Uploads** sets the number of additional attempts for existing avatars. The default is zero, so a failed upload moves on under **Continue**. Existing projects retain their saved values. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is kept in Unity’s session state until the Editor closes. Only counts and elapsed time are sent. The queue, manual IDs, the account ID associated with each new creation attempt, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
 
 Upload Studio supports English and Japanese only. The language menu uses the shared Faey Studio preference. **Auto / 自動** selects Japanese on Japanese systems and English elsewhere. SDK agreement text and raw diagnostics use the SDK's original wording.
 

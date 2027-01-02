@@ -113,6 +113,7 @@ namespace Faey.Uploads
                 !Batch.Retry(1,3,"avtr_test",new Batch.UnconfirmedUploadException()),"No retry after refusal or uncertain upload");
             var prefab = q.rows[2];
             var data = new VRCAvatar { ID = "avtr_12345678-1234-1234-1234-123456789012" };
+            RecoveryChecks(a,z,data.ID);
             AgreementChecks(a,b,z,data.ID);
             WriteBackChecks(root,z,data.ID);
             Check(Batch.Confirmed(null,data.ID,data.ID) && Batch.Confirmed(data.ID,data.ID,data.ID) &&
@@ -291,6 +292,55 @@ namespace Faey.Uploads
             Debug.Log("QUEUE PASS");
         }
 
+        static void RecoveryChecks(GameObject scene, GameObject prefab, string id)
+        {
+            var script = A.LoadAssetAtPath<MonoScript>(Review.AgreementPath);
+            Check(script && script.text.Contains(VRC.SDKBase.VRCCopyrightAgreement.AgreementText),
+                "GUI agreement and direct link match the installed SDK");
+            var row = new Row { source = prefab, needsId = true, createdId = id, creationOwner = "me",
+                status = "failed", uploadFailure = "test failure" };
+            Check(row.SourceKey == "source.prefab" && new Row { source = scene }.SourceKey == "source.scene",
+                "Source asset and scene labels");
+            var plan = new PlatformPlan { retryNew = true, previousId = id, owner = "me" };
+            Check(row.HasResult && Batch.Check(row) == L10n.T("useList") &&
+                Batch.Check(row,plan:plan) == "" && row.FailureLog == "test failure","Recovery only through explicit review");
+            var restored = JsonUtility.FromJson<PlatformPlan>(JsonUtility.ToJson(plan));
+            Check(Batch.Check(row,plan:restored) == "" && !row.CanRetryNew("other"),"Retry bound to account");
+            row.createdId = "";
+            Check(Batch.Check(row,plan:restored) == L10n.T("retry.blocked"),"Saved ID changed");
+            restored.previousId = "";
+            Check(Batch.Check(row,plan:restored) == "" && row.needsId,"Missing ID requires explicit retry");
+            row.manualId = id;
+            Check(!row.CanRetryNew("me"),"Manual destination excludes retry as new");
+            row.manualId = "";
+            row.completed = Platforms.Android;
+            Check(!row.CanRetryNew("me"),"Partial success excludes duplicate creation");
+            row.completed = Platforms.None;
+            row.creationConfirmed = true;
+            Check(!row.CanRetryNew("me"),"Confirmed creation excludes duplicates after local save failure");
+
+            var data = new VRCAvatar { ID = id, Name = "Test", AuthorId = "me" };
+            string Lookup() => Batch.Lookup(id,"me",_ => Task.FromResult(data)).GetAwaiter().GetResult().state;
+            Check(Lookup() == "lookup.found","Verified ID");
+            data.PendingUpload = true;
+            Check(Lookup() == "lookup.pending","Pending is not missing");
+            data.PendingUpload = false;
+            data.Lock = true;
+            Check(Lookup() == "sale","Marketplace remains excluded");
+            data.AuthorId = "other";
+            Check(Lookup() == "lookup.other","Other account");
+            data.ID = "wrong";
+            Check(Lookup() == "lookup.unknown","Mismatched response");
+            string Error(System.Net.HttpStatusCode code) => Batch.Lookup(id,"me",_ =>
+                Task.FromException<VRCAvatar>(new RequestFailedException("test") { StatusCode = code }))
+                .GetAwaiter().GetResult().state;
+            Check(Error(System.Net.HttpStatusCode.NotFound) == "lookup.absent" &&
+                Error(System.Net.HttpStatusCode.Forbidden) == "lookup.unknown" &&
+                Error((System.Net.HttpStatusCode)429) == "lookup.unknown","Only 404 permits manual absence review");
+            Check(Batch.Lookup("invalid","me",_ => throw new Exception()).Result.state == "badId",
+                "Invalid ID rejected locally");
+        }
+
         static void AgreementChecks(GameObject fresh,GameObject existing,GameObject asset,string id)
         {
             var a = new Row { source = fresh, key = "new", allowed = Platforms.PC };
@@ -341,6 +391,7 @@ namespace Faey.Uploads
             q.saveNewPrefabIds = true;
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset);
             var sceneRow = new Row { source = instance };
+            Check(sceneRow.SourceKey == "source.instance","Hierarchy instance label");
             Check(!new PlatformPlan.Item(sceneRow,"").saveNewId && !new PlatformPlan.Item(row,id,true).saveNewId,
                 "Never opt in a scene instance or manual destination");
             var variant = PrefabUtility.SaveAsPrefabAsset(instance,root + "/Sub/Variant.prefab");
@@ -353,6 +404,7 @@ namespace Faey.Uploads
             Check(sceneRow.Blueprint == id && row.Blueprint == "","Instance cannot write through to base");
             UnityEngine.Object.DestroyImmediate(instance);
             var outfit = new Row { source = variant };
+            Check(outfit.SourceKey == "source.variant","Variant label");
             var item = new PlatformPlan.Item(outfit,"");
             Check(item.saveNewId,"Reviewed new prefab");
             try

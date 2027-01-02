@@ -13,7 +13,9 @@ namespace Faey.Uploads
     {
         static UploadQueue Q => UploadQueue.instance;
         Vector2 scroll;
-        bool settings, hot, fetching, shown;
+        bool settings, hot, fetching, shown, rights;
+        Row checking, checkedRow;
+        string checkedId, checkedOwner, lookupState, lookupName;
         int generation;
         Texture2D portrait;
         Row portraitRow;
@@ -66,7 +68,7 @@ namespace Faey.Uploads
             EditorApplication.delayCall += Resolve;
             if (!Batch.Busy)
                 foreach (var row in Q.rows)
-                    if (row.status is "running" or "waiting" or "review")
+                    if (row.status is "running" or "waiting" or "review" or "consent")
                     { row.status = "interrupted"; row.included = false; }
         }
 
@@ -84,6 +86,7 @@ namespace Faey.Uploads
             EditorApplication.projectChanged -= Resolve;
             EditorApplication.delayCall -= Resolve;
             generation++;
+            checking = checkedRow = null;
             fetching = false;
             foreach (var row in Q.rows) row.DisposePreview();
             Q.Store();
@@ -144,6 +147,7 @@ namespace Faey.Uploads
                 PlatformControls(null);
                 settings = EditorGUILayout.Foldout(settings,T("settings"),true);
                 if (settings) Settings();
+                Review.ConsentInfo(ref rights);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.Label(T("queue",Q.rows.Count),EditorStyles.boldLabel);
@@ -162,7 +166,7 @@ namespace Faey.Uploads
                         Q.Store();
                     }
                 }
-                if (!Batch.Busy && Q.rows.Any(r => r.needsId)) Results();
+                if (!Batch.Busy && Q.rows.Any(r => r.HasResult)) Results();
                 foreach (var r in Q.rows.ToArray()) DrawRow(r);
             }
             if (EditorGUI.EndChangeCheck()) Q.Store();
@@ -254,6 +258,7 @@ namespace Faey.Uploads
         {
             if (APIUser.CurrentUser == null) { Batch.Message = T("login"); return; }
             int stamp = ++generation;
+            checking = null;
             fetching = true;
             int failures = 0;
             foreach (var r in Q.rows.ToArray())
@@ -337,6 +342,7 @@ namespace Faey.Uploads
             if (!r.expanded) return;
             if (warning != null && r.hiddenWarning == null &&
                 Notice.Draw(warning,duplicate ? MessageType.Error : MessageType.Warning,true)) r.hiddenWarning = issue;
+            if (r.source) GUILayout.Label(T(r.SourceKey),EditorStyles.wordWrappedMiniLabel);
             PlatformControls(r);
             if (r.completed != Platforms.None)
                 GUILayout.Label(T("platform.done",Targets.Names(Targets.Selected(r.completed))),EditorStyles.wordWrappedMiniLabel);
@@ -351,7 +357,7 @@ namespace Faey.Uploads
                 EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(17));
             }
             else if (r.source && r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
-            if (r.source && (id != "" || !r.needsId)) ThumbnailControls(r,id);
+            if (r.source && (id != "" || !r.needsId || (!r.creationConfirmed && r.completed == Platforms.None))) ThumbnailControls(r,id);
             if (!string.IsNullOrEmpty(r.error))
             {
                 string detail = r.error.Split('\n')[0];
@@ -494,28 +500,101 @@ namespace Faey.Uploads
             else if (e.type == EventType.ContextClick) e.Use();
         }
 
-        void StartBatch(Row manual)
+        void StartBatch(Row manual,string retryOwner = null,string previousId = null)
         {
             hiddenFresh = null;
             generation++;
             fetching = false;
             Q.Store();
-            EditorApplication.delayCall += () => Batch.Run(manual);
+            checking = checkedRow = null;
+            EditorApplication.delayCall += () => Batch.Run(manual,retryOwner,previousId);
+        }
+
+        async void VerifyOnline(Row row,string id,string owner)
+        {
+            int stamp = ++generation;
+            checkedRow = null;
+            checking = row;
+            try
+            {
+                var result = await Batch.Lookup(id,owner,key => VRCApi.GetAvatar(key,true));
+                if (stamp != generation || Batch.Busy || !Q.rows.Contains(row) || APIUser.CurrentUser?.id != owner) return;
+                checkedRow = row;
+                checkedId = id;
+                checkedOwner = owner;
+                lookupState = result.state;
+                lookupName = result.name;
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                if (stamp == generation) checking = null;
+                if (this) Repaint();
+            }
+        }
+
+        void Recovery(Row r)
+        {
+            var owner = APIUser.CurrentUser?.id;
+            var id = r.createdId ?? "";
+            bool verified = checkedRow == r && checkedId == id && checkedOwner == owner;
+            if (id.Length == 0) GUILayout.Label(T("lookup.noId"),EditorStyles.wordWrappedLabel);
+            else
+            {
+                EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(18));
+                using (new EditorGUI.DisabledScope(fetching || checking != null))
+                    if (GUILayout.Button(T(checking == r ? "lookup.busy" : "lookup.check")))
+                        VerifyOnline(r,id,owner);
+                if (verified)
+                {
+                    GUILayout.Label(T(lookupState,lookupName),EditorStyles.wordWrappedLabel);
+                    if (lookupState == "lookup.found" && GUILayout.Button(T("lookup.use")))
+                    {
+                        r.manualId = id;
+                        r.writeBack = false;
+                        r.ReconcileThumbnail();
+                        GUI.FocusControl(null);
+                        Q.Store();
+                    }
+                }
+            }
+            if (!r.source || r.Blueprint != "" || r.creationConfirmed || r.completed != Platforms.None) return;
+            if (string.IsNullOrEmpty(owner)) GUILayout.Label(T("login"),EditorStyles.wordWrappedMiniLabel);
+            else if (!string.IsNullOrEmpty(r.creationOwner) && r.creationOwner != owner)
+                GUILayout.Label(T("lookup.other"),EditorStyles.wordWrappedMiniLabel);
+            else if (!string.IsNullOrWhiteSpace(r.manualId))
+                GUILayout.Label(T("retry.clear"),EditorStyles.wordWrappedMiniLabel);
+            else if (id.Length > 0 && !verified) GUILayout.Label(T("retry.verify"),EditorStyles.wordWrappedMiniLabel);
+            using var disabled = new EditorGUI.DisabledScope(!r.CanRetryNew(owner) || fetching || checking != null ||
+                (id.Length > 0 && (!verified || lookupState != "lookup.absent")) ||
+                (Q.platforms & r.allowed) == Platforms.None || Targets.Issue(Q.platforms) != "" ||
+                EditorApplication.isPlayingOrWillChangePlaymode);
+            if (GUILayout.Button(T("retry.new")) && EditorUtility.DisplayDialog(T("retry.new"),
+                T("retry.ask",r.label),T("retry.confirm"),T("cancel")))
+                StartBatch(r,owner,id);
         }
 
         void Results()
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-            var items = Q.rows.Where(r => r.needsId).ToArray();
+            var items = Q.rows.Where(r => r.HasResult).ToArray();
             Batch.ShowResults = EditorGUILayout.Foldout(Batch.ShowResults,T("results",items.Length),true);
             if (!Batch.ShowResults) return;
             GUILayout.Label(T("manual"),EditorStyles.wordWrappedLabel);
             foreach (var r in items)
             {
                 using var item = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-                GUILayout.Label(r.label,EditorStyles.boldLabel);
-                if (!string.IsNullOrEmpty(r.createdId))
-                    EditorGUILayout.SelectableLabel(r.createdId,EditorStyles.miniLabel,GUILayout.Height(18));
+                GUILayout.Label(r.label + "  ·  " + T(r.status),EditorStyles.wordWrappedLabel);
+                GUILayout.Label(T(r.SourceKey),EditorStyles.wordWrappedMiniLabel);
+                if (r.completed != Platforms.None)
+                    GUILayout.Label(T("platform.done",Targets.Names(Targets.Selected(r.completed))),EditorStyles.wordWrappedMiniLabel);
+                if (!string.IsNullOrEmpty(r.FailureLog))
+                {
+                    GUILayout.Label(r.FailureLog.Split('\n')[0],EditorStyles.wordWrappedLabel);
+                    if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = r.FailureLog;
+                }
+                if (!r.needsId) continue;
+                Recovery(r);
                 GUILayout.Label(T("existing"));
                 r.manualId = EditorGUILayout.TextField(r.manualId ?? "").Trim();
                 if (r.ReconcileThumbnail()) Q.Store();
@@ -542,7 +621,7 @@ namespace Faey.Uploads
                 bool fresh = freshRows.Any();
                 if (hiddenFresh != null && !freshRows.SequenceEqual(hiddenFresh)) hiddenFresh = null;
                 if (fresh && hiddenFresh == null && Notice.Draw(T("warning"),MessageType.Warning)) hiddenFresh = freshRows.ToArray();
-                if (GUILayout.Button(T("start",count),GUILayout.Height(30)) &&
+                if (GUILayout.Button(new GUIContent(T("start",count),T("sdkPrompt")),GUILayout.Height(30)) &&
                     (!fresh || EditorUtility.DisplayDialog("Faey Upload Studio",T("warning"),T("continue"),T("cancel"))))
                     StartBatch(null);
                 return;

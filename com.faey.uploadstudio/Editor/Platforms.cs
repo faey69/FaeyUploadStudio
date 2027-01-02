@@ -109,7 +109,8 @@ namespace Faey.Uploads
             }
         }
 
-        public string owner;
+        public string owner, previousId;
+        public bool retryNew;
         public string[] keys;
         public BuildTarget[] targets;
         public BuildTarget original;
