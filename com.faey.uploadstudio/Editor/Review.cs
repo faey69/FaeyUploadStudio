@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using UnityEditor;
 using UnityEngine;
+using VRC.SDKBase;
 using VRC.SDKBase.Editor.Api;
 using static Faey.Uploads.L10n;
 
@@ -11,7 +12,7 @@ namespace Faey.Uploads
     internal sealed class Review : EditorWindow
     {
         TaskCompletionSource<bool> answer;
-        List<(string source,string destination,string targets,string action)> avatars;
+        List<(string source,string uploadName,string destination,string targets,string action,string savePath)> avatars;
         string platforms;
         int replacements;
 
@@ -21,7 +22,35 @@ namespace Faey.Uploads
             ThumbnailMode.Automatic => fresh ? "thumbnail.auto" : "thumbnail.replaceAuto",
             _ => "thumbnail.keep"
         };
-        bool creating, warningHidden, promptHidden;
+        bool creating, warningHidden, expanded;
+        internal const string AgreementPath =
+            "Packages/com.vrchat.base/Editor/VRCSDK/Dependencies/VRChat/VRCCopyrightAgreement.cs";
+
+        internal static void ConsentInfo(ref bool open)
+        {
+            open = EditorGUILayout.Foldout(open,T("rights.title"),true);
+            if (!open) return;
+            using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            GUILayout.Label(T("rights.original"),EditorStyles.boldLabel);
+            GUILayout.Label(VRCCopyrightAgreement.AgreementText,EditorStyles.wordWrappedLabel);
+            if (EditorGUILayout.LinkButton(T("rights.source")))
+            {
+                var script = AssetDatabase.LoadAssetAtPath<MonoScript>(AgreementPath);
+                if (script)
+                {
+                    int line = System.Array.FindIndex(script.text.Split('\n'),l => l.Contains("string AgreementText"));
+                    AssetDatabase.OpenAsset(script,line + 1);
+                }
+                else EditorUtility.DisplayDialog(T("rights.title"),AgreementPath,T("cancel"));
+            }
+            GUILayout.Label(T("rights.session"),EditorStyles.wordWrappedLabel);
+            if (EditorGUILayout.LinkButton(T("rights.release")))
+                Application.OpenURL("https://creators.vrchat.com/releases/release-3-8-0/#:~:text=The%20modal%20only%20appears");
+            GUILayout.Label(T("rights.view"),EditorStyles.boldLabel);
+            GUILayout.Label(T("rights.reason"),EditorStyles.wordWrappedLabel);
+            if (EditorGUILayout.LinkButton(T("rights.api"))) Application.OpenURL("https://creators.vrchat.com/sdk/public-sdk-api/");
+            if (EditorGUILayout.LinkButton(T("terms"))) Application.OpenURL("https://hello.vrchat.com/legal");
+        }
         Vector2 scroll;
 
         internal static Task<bool> Ask(Dictionary<Row,VRCAvatar> plans,PlatformPlan plan)
@@ -37,11 +66,13 @@ namespace Faey.Uploads
             {
                 var data = pair.Value;
                 bool fresh = string.IsNullOrEmpty(data.ID);
-                var mode = plan.items.Single(i => i.key == pair.Key.key).thumbnail;
+                var item = plan.items.Single(i => i.key == pair.Key.key);
+                var mode = item.thumbnail;
                 if (!fresh && mode != ThumbnailMode.Keep) window.replacements++;
                 window.creating |= fresh;
-                window.avatars.Add((pair.Key.source.name,fresh ? null : data.Name + "\n" + data.ID,
-                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0)),ActionKey(mode,fresh)));
+                window.avatars.Add((pair.Key.source.name,item.uploadName,fresh ? null : data.Name + "\n" + data.ID,
+                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0)),ActionKey(mode,fresh),
+                    item.saveNewId ? AssetDatabase.GetAssetPath(pair.Key.source) : null));
             }
             window.ShowUtility();
             return window.answer.Task;
@@ -58,10 +89,11 @@ namespace Faey.Uploads
             if (replacements > 0) EditorGUILayout.HelpBox(T("thumbnail.warning",replacements),MessageType.Warning);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             foreach (var item in avatars)
-                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) + "\n" + item.targets + "\n" + T(item.action),EditorStyles.helpBox);
+                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new") + " · " + item.uploadName) + "\n" + item.targets + "\n" + T(item.action) +
+                    (item.savePath == null ? "" : "\n" + T("prefab.review",item.savePath)),EditorStyles.helpBox);
+            ConsentInfo(ref expanded);
             EditorGUILayout.EndScrollView();
-            if (!promptHidden) promptHidden = Notice.Draw(T("sdkPrompt"),MessageType.Info);
-            if (EditorGUILayout.LinkButton(T("terms"))) Application.OpenURL("https://hello.vrchat.com/legal");
+            EditorGUILayout.HelpBox(T("sdkPrompt"),MessageType.Info);
             using var bar = new EditorGUILayout.HorizontalScope();
             if (GUILayout.Button(T("cancel"))) { Close(); return; }
             if (GUILayout.Button(T("continue")))

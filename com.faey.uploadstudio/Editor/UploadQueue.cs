@@ -19,8 +19,25 @@ namespace Faey.Uploads
     internal class Row
     {
         public bool needsId, writeBack;
-        public string manualId, createdId;
+        public string manualId, createdId, creationOwner;
+        public bool creationConfirmed;
+        public bool HasResult => needsId || status is "failed" or "success" or "skipped" or "interrupted" ||
+            !string.IsNullOrEmpty(uploadFailure);
+
+        public bool CanRetryNew(string owner) => needsId && source && Blueprint == "" &&
+            !creationConfirmed && completed == Platforms.None && status != "success" &&
+            string.IsNullOrWhiteSpace(manualId) && !string.IsNullOrEmpty(owner) &&
+            (string.IsNullOrEmpty(creationOwner) || owner == creationOwner);
+
+        public string SourceKey => !source ? "missing" : EditorUtility.IsPersistent(source)
+            ? PrefabUtility.GetPrefabAssetType(source) == PrefabAssetType.Variant ? "source.variant" : "source.prefab"
+            : PrefabUtility.IsPartOfPrefabInstance(source) ? "source.instance" : "source.scene";
         public string key, label, image, error, remote, remoteId;
+        public string customName;
+        public string UploadName => string.IsNullOrWhiteSpace(customName) ? source.name : customName.Trim();
+        [NonSerialized] public NameCheck.Choice nameChoice;
+        public string uploadFailure;
+        public string FailureLog => string.IsNullOrEmpty(uploadFailure) ? error : uploadFailure;
         public Framing framing;
         // A legacy image GUID is a creation preference only. Replacements require
         // an explicit selection for the exact ID and upload route.
@@ -101,6 +118,7 @@ namespace Faey.Uploads
             get => selection < 0 ? Targets.Flag(EditorUserBuildSettings.activeBuildTarget) : (Platforms)selection;
             set => selection = (int)value;
         }
+        public bool saveNewPrefabIds;
         public bool hide, beep = true, restoreTarget = true;
 
         public void InitializeTargets()
@@ -124,7 +142,7 @@ namespace Faey.Uploads
             set => backgroundMode = value ? BackgroundMode.Scene : BackgroundMode.Solid;
         }
         public Color? SolidBackground => SceneBackground ? null : background;
-        const int DefaultDelay = 5, DefaultRetries = 3;
+        const int DefaultDelay = 5, DefaultRetries = 0;
         public int delay = DefaultDelay, retries = DefaultRetries;
         public ErrorAction onError = ErrorAction.Continue;
         public bool freeMemory = true;
@@ -140,6 +158,7 @@ namespace Faey.Uploads
             freeMemory = true;
             background = PreviousDefault;
             SceneBackground = true;
+            saveNewPrefabIds = false;
             hide = false;
             restoreTarget = true;
             beep = true;
