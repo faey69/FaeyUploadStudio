@@ -17,6 +17,7 @@ namespace Faey.Uploads
         int generation;
         Texture2D portrait;
         Row portraitRow;
+        bool manualPortrait;
         int dragControl, dragButton;
         bool refreshPortrait;
         int hiddenMessage = -1;
@@ -281,6 +282,7 @@ namespace Faey.Uploads
         void DrawRow(Row r)
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
+            if (r.ReconcileThumbnail()) Q.Store();
             string id = r.Blueprint;
             string name = r.source ? r.source.name : r.label;
             bool duplicate = Q.Duplicate(r);
@@ -326,7 +328,7 @@ namespace Faey.Uploads
                     return;
                 }
             }
-            if (portraitRow == r && (!r.expanded || !r.source || id != "" || r.needsId)) ClearPortrait();
+            if (portraitRow == r && !manualPortrait && (!r.expanded || !r.source || r.Mode(id) != ThumbnailMode.Automatic || (id == "" && r.needsId))) ClearPortrait();
             string issue = warning == null ? null : warning + id;
             if (r.hiddenWarning != issue) r.hiddenWarning = null;
             if (stack) GUILayout.Label(summary,EditorStyles.wordWrappedMiniLabel);
@@ -347,11 +349,11 @@ namespace Faey.Uploads
                 EditorGUILayout.SelectableLabel(id,EditorStyles.miniLabel,GUILayout.Height(17));
             }
             else if (r.source && r.needsId) GUILayout.Label(T("useList"),EditorStyles.wordWrappedLabel);
-            else if (r.source) ThumbnailControls(r);
+            if (r.source && (id != "" || !r.needsId)) ThumbnailControls(r,id);
             if (!string.IsNullOrEmpty(r.error))
             {
                 string detail = r.error.Split('\n')[0];
-                bool imageWarning = r.source && id == "" && !r.needsId && !string.IsNullOrEmpty(r.image) &&
+                bool imageWarning = r.source && r.Mode(id) == ThumbnailMode.Custom &&
                     detail == T("image") && AvatarThumbnail.OverridePath(r.image) == null;
                 if (!r.errorHidden && detail != warning && !imageWarning &&
                     Notice.Draw(detail,MessageType.Error,true)) r.errorHidden = true;
@@ -361,31 +363,63 @@ namespace Faey.Uploads
                 EditorUtility.DisplayDialog(T("detach"),T("detachAsk",r.source.name,id),T("detach"),T("cancel")))
             {
                 Batch.SetId(r.source,"");
+                r.ReconcileThumbnail();
                 r.DisposePreview();
                 r.remoteId = r.error = "";
                 r.status = "ready";
             }
         }
 
-        void ThumbnailControls(Row r)
+        void ThumbnailControls(Row r,string id,bool manual = false)
         {
-            var texture = A.LoadAssetAtPath<Texture2D>(A.GUIDToAssetPath(r.image ?? ""));
-            var next = EditorGUILayout.ObjectField(T("thumbnail"),texture,typeof(Texture2D),false);
-            if (texture != next)
+            bool fresh = id == "";
+            var mode = r.Mode(id,manual);
+            int offset = fresh ? 1 : 0;
+            var labels = fresh ? new[] { T("thumbnail.auto"), T("thumbnail") } :
+                new[] { T("thumbnail.keep"), T("thumbnail.auto"), T("thumbnail") };
+            using (new EditorGUILayout.HorizontalScope())
             {
-                r.image = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
-                r.hiddenImage = null;
-                ClearPortrait();
+                GUILayout.Label(T("thumbnail.label"),GUILayout.Width(92));
+                var next = (ThumbnailMode)(EditorGUILayout.Popup((int)mode-offset,labels)+offset);
+                if (next != mode)
+                {
+                    r.SelectMode(id,next,manual);
+                    mode = next;
+                    ClearPortrait();
+                }
             }
-            if (!string.IsNullOrEmpty(r.image))
+            if (mode == ThumbnailMode.Keep) return;
+            if (mode == ThumbnailMode.Custom)
             {
-                if (AvatarThumbnail.OverridePath(r.image) != null) r.hiddenImage = null;
-                else if (r.hiddenImage != r.image && Notice.Draw(T("image"),MessageType.Error,true)) r.hiddenImage = r.image;
-                if (GUILayout.Button(T("capture.reset"))) r.image = r.hiddenImage = null;
+                var texture = A.LoadAssetAtPath<Texture2D>(A.GUIDToAssetPath(r.image ?? ""));
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    var next = EditorGUILayout.ObjectField(texture,typeof(Texture2D),false);
+                    bool clear = GUILayout.Button(T("thumbnail.clear"),GUILayout.ExpandWidth(false));
+                    if (clear) next = null;
+                    if (texture != next || clear)
+                    {
+                        r.image = next ? A.AssetPathToGUID(A.GetAssetPath(next)) : "";
+                        r.hiddenImage = null;
+                    }
+                }
+                if (texture && AvatarThumbnail.OverridePath(r.image) != null)
+                {
+                    var preview = GUILayoutUtility.GetRect(0,110,GUILayout.ExpandWidth(true));
+                    if (Event.current.type == EventType.Repaint) GUI.DrawTexture(preview,texture,ScaleMode.ScaleToFit);
+                }
+                else if (r.hiddenImage != (r.image ?? "") && Notice.Draw(T("image"),MessageType.Error,true))
+                    r.hiddenImage = r.image ?? "";
                 return;
             }
-            if (GUILayout.Button(T(PreviewOpen(r) ? "capture.close" : "capture.preview"))) TogglePreview(r);
-            if (!PreviewOpen(r)) return;
+            bool open = PreviewOpen(r) && manualPortrait == manual;
+            if (GUILayout.Button(T(open ? "capture.close" : "capture.preview")))
+            {
+                if (!open) ClearPortrait();
+                manualPortrait = manual;
+                TogglePreview(r);
+            }
+            if (!PreviewOpen(r) || manualPortrait != manual) return;
             var area = GUILayoutUtility.GetRect(0,210,GUILayout.ExpandWidth(true));
             float height = Mathf.Min(area.height,area.width * .75f);
             var rect = new Rect(0,0,height * 4 / 3,height) { center = area.center };
@@ -481,6 +515,10 @@ namespace Faey.Uploads
                     EditorGUILayout.SelectableLabel(r.createdId,EditorStyles.miniLabel,GUILayout.Height(18));
                 GUILayout.Label(T("existing"));
                 r.manualId = EditorGUILayout.TextField(r.manualId ?? "").Trim();
+                if (r.ReconcileThumbnail()) Q.Store();
+                if (manualPortrait && portraitRow == r && r.Mode(r.manualId,true) != ThumbnailMode.Automatic)
+                    ClearPortrait();
+                if (r.source && r.manualId.Length > 0) ThumbnailControls(r,r.manualId,true);
                 if (r.source && EditorUtility.IsPersistent(r.source))
                     r.writeBack = EditorGUILayout.ToggleLeft(T("write"),r.writeBack);
                 using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 || (Q.platforms & r.allowed) == Platforms.None || Targets.Issue(Q.platforms) != "" ||

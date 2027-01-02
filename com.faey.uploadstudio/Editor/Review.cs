@@ -11,26 +11,37 @@ namespace Faey.Uploads
     internal sealed class Review : EditorWindow
     {
         TaskCompletionSource<bool> answer;
-        List<(string source,string destination,string targets)> avatars;
+        List<(string source,string destination,string targets,string action)> avatars;
         string platforms;
+        int replacements;
+
+        internal static string ActionKey(ThumbnailMode mode,bool fresh) => mode switch
+        {
+            ThumbnailMode.Custom => fresh ? "thumbnail" : "thumbnail.replaceCustom",
+            ThumbnailMode.Automatic => fresh ? "thumbnail.auto" : "thumbnail.replaceAuto",
+            _ => "thumbnail.keep"
+        };
         bool creating, warningHidden, promptHidden;
         Vector2 scroll;
 
-        internal static Task<bool> Ask(Dictionary<Row,VRCAvatar> plans,BuildTarget[] targets)
+        internal static Task<bool> Ask(Dictionary<Row,VRCAvatar> plans,PlatformPlan plan)
         {
             var window = CreateInstance<Review>();
             window.titleContent = new GUIContent("Faey Upload Studio");
             window.minSize = new Vector2(410,410);
             window.answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var targets = plan.targets;
             window.platforms = Targets.Names(targets);
             window.avatars = new();
             foreach (var pair in plans)
             {
                 var data = pair.Value;
                 bool fresh = string.IsNullOrEmpty(data.ID);
+                var mode = plan.items.Single(i => i.key == pair.Key.key).thumbnail;
+                if (!fresh && mode != ThumbnailMode.Keep) window.replacements++;
                 window.creating |= fresh;
                 window.avatars.Add((pair.Key.source.name,fresh ? null : data.Name + "\n" + data.ID,
-                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0))));
+                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0)),ActionKey(mode,fresh)));
             }
             window.ShowUtility();
             return window.answer.Task;
@@ -44,9 +55,10 @@ namespace Faey.Uploads
             if (answer == null) { Close(); return; }
             GUILayout.Label(T("confirm",avatars.Count,platforms),EditorStyles.wordWrappedLabel);
             if (creating && !warningHidden) warningHidden = Notice.Draw(T("warning"),MessageType.Warning);
+            if (replacements > 0) EditorGUILayout.HelpBox(T("thumbnail.warning",replacements),MessageType.Warning);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             foreach (var item in avatars)
-                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) + "\n" + item.targets,EditorStyles.helpBox);
+                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) + "\n" + item.targets + "\n" + T(item.action),EditorStyles.helpBox);
             EditorGUILayout.EndScrollView();
             if (!promptHidden) promptHidden = Notice.Draw(T("sdkPrompt"),MessageType.Info);
             if (EditorGUILayout.LinkButton(T("terms"))) Application.OpenURL("https://hello.vrchat.com/legal");

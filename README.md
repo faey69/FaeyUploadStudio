@@ -21,21 +21,37 @@ Alternatively, clone this repository and use **Add package from disk** with [pac
 
 **Fetch Details** refreshes the online name and thumbnail for every queued avatar with a Blueprint ID, including unchecked rows. Sign in to VRChat first. Expand a row to see its details.
 
-**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing or unsupported custom thumbnail files for new avatars. It also flags previous creation attempts that need the manual ID workflow. Neither button builds or uploads an avatar.
+**Precheck** checks selected rows locally for missing sources, descriptors or scripts, duplicate Blueprint IDs across the queue, and missing, corrupt or unsupported files when Custom Thumbnail is selected. It also flags previous creation attempts that need the manual ID workflow. Neither button builds or uploads an avatar.
 
 Click **×** beside a notice to dismiss it. Dismissing a warning or error leaves upload checks and failure logs intact.
 
 ## Thumbnails
 
-For a new avatar, expand its row and click **Preview Thumbnail**. The default is an 800 × 600 full-body front view.
+Expand an avatar’s row and choose **Thumbnail**. For a manual upload, use the selector below the destination ID in the results list.
+
+- **Keep Online Thumbnail** is the default for existing IDs, including queues saved before this option was added. No image is sent. **Fetch Details** shows the current image when available.
+- **Automatic Capture** is the default for new avatars. Click **Preview Thumbnail** to adjust it.
+- **Custom Thumbnail** uses a PNG or JPEG from the project. Select a texture to preview it. **Clear** removes the selection and leaves this mode active, so precheck will block the upload until you choose an image or change modes.
+
+Switching modes keeps the framing and image selection. A replacement applies only to the chosen ID and upload route. Changing the destination requires a new selection. Review each action and the replacement count before continuing. The first confirmed upload returns the selector to **Keep Online Thumbnail**. Later platforms use the same online image.
+
+The SDK updates the shared image before the platform bundle. After cancellation or failure, check VRChat before retrying. If the image already changed, choose **Keep Online Thumbnail**. Automatic retries stop if the image URL changes between attempts.
+
+既存のアバターでは、以前に保存したキューも含めて **現在のサムネイルを維持** が初期設定です。変更する場合は **自動撮影** または **カスタムサムネイル** を選びます。新規アバターでは自動撮影が初期設定です。カスタム画像にはプロジェクト内の PNG または JPEG を指定します。**クリア** した場合は、画像を選び直すか撮影方法を変更してください。構図と画像の選択はモードを切り替えても保持されます。
+
+手動で ID を指定する場合は、結果一覧の ID 欄の下で選択してください。変更先の ID と件数を確認してから続行してください。サムネイルは全プラットフォームで共通です。最初のアップロードが成功すると維持に戻ります。失敗やキャンセルの場合でも画像だけが変更されていることがあります。再試行前に VRChat で確認し、反映済みなら維持を選んでください。
+
+### Framing
+
+With **Automatic Capture**, click **Preview Thumbnail**. The default is an 800 × 600 full-body front view.
 
 - Scroll over the image to zoom, drag to move the avatar in the frame, or right-drag to rotate the view.
 - Use the sliders for finer adjustments. **Reset Framing** restores the default view for this avatar.
 - Framing saves automatically with each queue entry. **Close Preview** or collapse the row when done. Removing the entry discards its framing.
 
-新規アバターの行を展開し、**サムネイルをプレビュー** をクリックします。初期設定では正面から全身を 800 × 600 で撮影します。画像の上でホイールを回すとズーム、ドラッグすると位置の調整、右ドラッグすると回転ができます。スライダーで微調整できます。構図はキューの項目ごとに自動保存され、行を閉じても保持されます。**構図をリセット** で初期設定に戻ります。キューから項目を削除すると、その構図も削除されます。
+**自動撮影** を選び、**サムネイルをプレビュー** をクリックします。初期設定では正面から全身を 800 × 600 で撮影します。画像の上でホイールを回すとズーム、ドラッグすると位置の調整、右ドラッグすると回転ができます。スライダーで微調整できます。構図はキューの項目ごとに自動保存され、行を閉じても保持されます。**構図をリセット** で初期設定に戻ります。キューから項目を削除すると、その構図も削除されます。
 
-By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved. For a custom image, select a PNG or JPEG under **Custom Thumbnail**. **Use Automatic Capture** clears that choice and restores the saved framing. Updates keep the existing online image.
+By default, captures use the active scene's skybox when enabled in the Scene view, or the Scene view background color otherwise. The PNG is opaque. To choose a solid color, turn off **Settings → Use Scene view background for thumbnails**. Existing custom colors are preserved.
 
 The camera frames visible meshes and accessories on an isolated copy, even for an inactive root or Project prefab. Hidden children, particles and changes made by build-time plugins are excluded. Use a custom image if the preview differs from the finished avatar. The image is rendered again at upload time. The temporary PNG is removed after the attempt.
 

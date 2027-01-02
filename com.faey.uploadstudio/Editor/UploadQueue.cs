@@ -13,6 +13,8 @@ namespace Faey.Uploads
 {
     internal enum ErrorAction { Continue, Pause, Stop }
 
+    internal enum ThumbnailMode { Keep, Automatic, Custom }
+
     [Serializable]
     internal class Row
     {
@@ -20,6 +22,41 @@ namespace Faey.Uploads
         public string manualId, createdId;
         public string key, label, image, error, remote, remoteId;
         public Framing framing;
+        // A legacy image GUID is a creation preference only. Replacements require
+        // an explicit selection for the exact ID and upload route.
+        [SerializeField] ThumbnailMode creation, replacement;
+        [SerializeField] string replacementId;
+        [SerializeField] bool manualReplacement;
+
+        public ThumbnailMode Mode(string id,bool manual = false)
+        {
+            if (string.IsNullOrEmpty(id))
+                return creation != ThumbnailMode.Keep ? creation :
+                    string.IsNullOrEmpty(image) ? ThumbnailMode.Automatic : ThumbnailMode.Custom;
+            return manual == manualReplacement && replacementId == id ? replacement : ThumbnailMode.Keep;
+        }
+
+        public void SelectMode(string id,ThumbnailMode mode,bool manual = false)
+        {
+            if (string.IsNullOrEmpty(id)) creation = mode;
+            else
+            {
+                if (creation == ThumbnailMode.Keep) creation = Mode("");
+                replacementId = id;
+                manualReplacement = manual;
+                replacement = mode;
+            }
+            hiddenImage = null;
+        }
+
+        public bool ReconcileThumbnail()
+        {
+            if (replacement == ThumbnailMode.Keep || !source ||
+                replacementId == (manualReplacement ? manualId?.Trim() : Blueprint)) return false;
+            replacement = ThumbnailMode.Keep;
+            return true;
+        }
+
         public bool included = true;
         public double seconds;
         public Platforms completed;
