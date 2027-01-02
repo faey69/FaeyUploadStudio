@@ -194,7 +194,7 @@ namespace Faey.Uploads
         {
             r.problem = null;
             if (!UploadQueue.Valid(r.Resolve())) return T("missing");
-            r.ReconcileThumbnail();
+            r.ReconcileDestination();
             if (manualId != null)
             {
                 if (!ValidId(manualId)) return T("badId");
@@ -223,7 +223,7 @@ namespace Faey.Uploads
 
         internal static bool Retry(int attempt, int retries, string id, Exception error) =>
             attempt <= Mathf.Clamp(retries,0,3) && !string.IsNullOrEmpty(id) &&
-            !(error is OwnershipException or ValidationException or BuildBlockedException or UnconfirmedUploadException or LocalSaveException or OperationCanceledException);
+            !(error is OwnershipException or ValidationException or BuildBlockedException or UnconfirmedUploadException or PostUploadException or OperationCanceledException);
 
         public static void Run(Row single = null,string retryOwner = null,string previousId = null)
         {
@@ -271,6 +271,7 @@ namespace Faey.Uploads
             token.ThrowIfCancellationRequested();
             VerifyDestination(data,id,owner);
             if (row.remoteId != id) row.DisposePreview();
+            row.online = data;
             row.remote = data.Name;
             row.remoteId = id;
             return data;
@@ -319,6 +320,9 @@ namespace Faey.Uploads
                 {
                     row.ShowNotices();
                     row.error = Check(row);
+                    if (row.error == "" && row.Information(row.Blueprint) != InfoMode.Keep &&
+                        !(row.Information(row.Blueprint) == InfoMode.Custom ? row.customInfo : Q.defaultInfo).Valid)
+                        row.error = T("info.invalid");
                     row.status = row.error == "" ? "ready" : "failed";
                 }
                 var fresh = selected.Where(r => r.source && r.Blueprint == "" && !r.needsId).ToArray();
@@ -369,6 +373,9 @@ namespace Faey.Uploads
                     if (!item.Matches(row)) throw new Exception(T("owner"));
                     if (matched && !choice.matches.Any(a => a.id == data.ID && a.name == data.Name))
                         throw new Exception(T("names.changed"));
+                    item.info = InfoPlan.Create(row,data,plan.manual,matched,Q.defaultInfo);
+                    await item.info.ValidateStyles();
+                    cts.Token.ThrowIfCancellationRequested();
                     plan.items.Add(item);
                     review.Add(row,data);
                     row.status = "ready";
@@ -578,12 +585,18 @@ namespace Faey.Uploads
                     token.ThrowIfCancellationRequested();
                     if (result.state != "lookup.absent") throw new Exception(T("retry.blocked"));
                 }
+                // The first eligible target can come after a domain reload.
+                if (!followUp) await item.info.ValidateStyles();
                 var data = await Details(row,id,plan.owner,token);
                 token.ThrowIfCancellationRequested();
                 if (!item.Matches(row) || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                     throw new Exception(T("owner"));
                 if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
                     throw new Exception(T("login"));
+                if (!followUp) data = item.info.Apply(data);
+                else if (data.ReleaseStatus != item.info.release || data.Name != item.info.name ||
+                    !item.info.after.SameFields(AvatarInfo.Read(data)))
+                    throw new InvalidOperationException(T("info.changed"));
                 item.CheckImage(data.ImageUrl,i > 0);
                 row.attempt = i + 1;
                 row.status = "running";
@@ -601,12 +614,25 @@ namespace Faey.Uploads
                             throw new OperationCanceledException();
                         await Upload(builder,target,data,thumbnail?.FileName,token);
                         item.Uploaded(row);
+                        if (!followUp)
+                        {
+                            string assigned = target.GetComponent<PipelineManager>().blueprintId;
+                            if (id == "")
+                            {
+                                row.creationConfirmed = true;
+                                row.createdId = assigned;
+                            }
+                            Q.Store();
+                            try { await item.info.VerifyStyles(assigned,plan.owner,token); }
+                            catch (Exception e) { throw new PostUploadException(T("info.partial",assigned),e); }
+                        }
                     },last,followUp,item.saveNewId,item.matched);
                     item.Advance(row,plan.manual && last);
                     return;
                 }
                 catch (Exception ex)
                 {
+                    if (ex is PostUploadException) throw;
                     token.ThrowIfCancellationRequested();
                     if (!Retry(row.attempt,Q.retries,id,ex)) throw;
                 }
@@ -666,9 +692,9 @@ namespace Faey.Uploads
                     var id = manual ? data.ID : r.createdId;
                     if (!source || r.source != source || r.Blueprint != before || string.IsNullOrEmpty(id) ||
                         (!manual && (before != "" || (!string.IsNullOrEmpty(data.ID) && (!followUp || data.ID != id)))))
-                        throw new LocalSaveException(T("save",id),null);
+                        throw new PostUploadException(T("save",id),null);
                     try { SetId(source,id); }
-                    catch (Exception e) { throw new LocalSaveException(T("save",id),e); }
+                    catch (Exception e) { throw new PostUploadException(T("save",id),e); }
                 }
                 if (last && !prefab && Q.hide) active = false;
             }
@@ -700,9 +726,9 @@ namespace Faey.Uploads
             finally { builder.OnSdkUploadSuccess -= Success; }
         }
 
-        sealed class LocalSaveException : Exception
+        sealed class PostUploadException : Exception
         {
-            public LocalSaveException(string message, Exception inner) : base(message,inner) { }
+            public PostUploadException(string message, Exception inner) : base(message,inner) { }
         }
 
         internal sealed class UnconfirmedUploadException : Exception

@@ -9,7 +9,7 @@ using static Faey.Uploads.L10n;
 
 namespace Faey.Uploads
 {
-    public class StudioWindow : EditorWindow
+    public partial class StudioWindow : EditorWindow
     {
         static UploadQueue Q => UploadQueue.instance;
         Vector2 scroll;
@@ -148,6 +148,7 @@ namespace Faey.Uploads
                 settings = EditorGUILayout.Foldout(settings,T("settings"),true);
                 if (settings) Settings();
                 Review.ConsentInfo(ref rights);
+                Defaults();
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     GUILayout.Label(T("queue",Q.rows.Count),EditorStyles.boldLabel);
@@ -248,22 +249,30 @@ namespace Faey.Uploads
             if (count > 0) Fetch();
         }
 
-        async void Fetch()
+        async void Fetch(Row manual = null)
         {
             if (APIUser.CurrentUser == null) { Batch.Message = T("login"); return; }
             int stamp = ++generation;
             checking = null;
             fetching = true;
             int failures = 0;
-            foreach (var r in Q.rows.ToArray())
+            foreach (var r in manual == null ? Q.rows.ToArray() : new[] { manual })
             {
                 if (stamp != generation || Batch.Busy) break;
-                string id = r.Blueprint;
+                string id = manual == null ? r.Blueprint : r.manualId;
                 if (id == "") continue;
+                r.online = default;
                 try
                 {
                     var data = await VRCApi.GetAvatar(id,true);
-                    if (stamp != generation || r.Blueprint != id) continue;
+                    if (stamp != generation || (manual == null ? r.Blueprint : r.manualId) != id) continue;
+                    if (manual != null)
+                    {
+                        Batch.VerifyDestination(data,id,APIUser.CurrentUser?.id);
+                        r.online = data;
+                        continue;
+                    }
+                    r.online = data.AuthorId == APIUser.CurrentUser?.id && data.ID == id ? data : default;
                     r.remote = data.Name;
                     r.remoteId = id;
                     r.DisposePreview();
@@ -283,7 +292,7 @@ namespace Faey.Uploads
         void DrawRow(Row r)
         {
             using var box = new EditorGUILayout.VerticalScope(EditorStyles.helpBox);
-            if (r.ReconcileThumbnail()) Q.Store();
+            if (r.ReconcileDestination()) Q.Store();
             string id = r.Blueprint;
             string name = r.source ? r.source.name : r.label;
             if (r.nameChoice != null && !r.nameChoice.Valid(APIUser.CurrentUser?.id)) r.nameChoice = null;
@@ -366,10 +375,11 @@ namespace Faey.Uploads
                 if (r.nameChoice?.Update != true)
                 {
                     GUILayout.Label(T("names.new",r.UploadName),EditorStyles.wordWrappedMiniLabel);
+                    Information(r,id);
                     ThumbnailControls(r,id);
                 }
             }
-            else if (r.source && id != "") ThumbnailControls(r,id);
+            else if (r.source && id != "") { Information(r,id); ThumbnailControls(r,id); }
             if (!string.IsNullOrEmpty(r.error))
             {
                 string detail = r.error.Split('\n')[0];
@@ -384,7 +394,7 @@ namespace Faey.Uploads
                 EditorUtility.DisplayDialog(T("detach"),T("detachAsk",r.source.name,id),T("detach"),T("cancel")))
             {
                 Batch.SetId(r.source,"");
-                r.ReconcileThumbnail();
+                r.ReconcileDestination();
                 r.DisposePreview();
                 r.remoteId = r.error = "";
                 r.status = "ready";
@@ -564,7 +574,7 @@ namespace Faey.Uploads
                     {
                         r.manualId = id;
                         r.writeBack = false;
-                        r.ReconcileThumbnail();
+                        r.ReconcileDestination();
                         GUI.FocusControl(null);
                         Q.Store();
                     }
@@ -609,10 +619,14 @@ namespace Faey.Uploads
                 Recovery(r);
                 GUILayout.Label(T("existing"));
                 r.manualId = EditorGUILayout.TextField(r.manualId ?? "").Trim();
-                if (r.ReconcileThumbnail()) Q.Store();
+                if (r.ReconcileDestination()) Q.Store();
                 if (manualPortrait && portraitRow == r && r.Mode(r.manualId,true) != ThumbnailMode.Automatic)
                     ClearPortrait();
-                if (r.source && r.manualId.Length > 0) ThumbnailControls(r,r.manualId,true);
+                if (r.source && r.manualId.Length > 0)
+                {
+                    Information(r,r.manualId,true);
+                    ThumbnailControls(r,r.manualId,true);
+                }
                 if (r.source && EditorUtility.IsPersistent(r.source))
                     r.writeBack = EditorGUILayout.ToggleLeft(T("write"),r.writeBack);
                 using var disabled = new EditorGUI.DisabledScope(!r.source || r.manualId.Length == 0 || (Q.platforms & r.allowed) == Platforms.None || Targets.Issue(Q.platforms) != "" ||

@@ -57,6 +57,7 @@ namespace Faey.Uploads
         {
             public string key, sourceId, destination, name, uploadName, image;
             public bool writeBack, manual, saveNewId, matched;
+            public InfoPlan info;
             public ThumbnailMode thumbnail;
             public Platforms allowed;
             public bool Includes(BuildTarget target) => (allowed & Targets.Flag(target)) != 0;
@@ -94,6 +95,12 @@ namespace Faey.Uploads
 
             public void Uploaded(Row row)
             {
+                if (!matched)
+                {
+                    row.SelectInfo(destination,manual,row.Information(destination,manual) == InfoMode.Custom && destination == ""
+                        ? InfoMode.Custom : InfoMode.Keep,Visibility.Keep);
+                    row.online = default;
+                }
                 if (destination != "" && thumbnail != ThumbnailMode.Keep)
                 {
                     row.SelectMode(destination,ThumbnailMode.Keep,manual);

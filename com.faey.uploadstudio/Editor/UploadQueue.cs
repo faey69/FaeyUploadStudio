@@ -33,6 +33,33 @@ namespace Faey.Uploads
             ? PrefabUtility.GetPrefabAssetType(source) == PrefabAssetType.Variant ? "source.variant" : "source.prefab"
             : PrefabUtility.IsPartOfPrefabInstance(source) ? "source.instance" : "source.scene";
         public string key, label, image, error, remote, remoteId;
+        public AvatarInfo customInfo = new();
+        [NonSerialized] public VRC.SDKBase.Editor.Api.VRCAvatar online;
+        [SerializeField] bool customCreation, publicCreation, manualInfo;
+        [SerializeField] string infoId;
+        [SerializeField] InfoMode updateInfo;
+        [SerializeField] Visibility updateVisibility;
+
+        public InfoMode Information(string id,bool manual = false) => string.IsNullOrEmpty(id)
+            ? customCreation ? InfoMode.Custom : InfoMode.Defaults
+            : id == infoId && manual == manualInfo ? updateInfo : InfoMode.Keep;
+        public Visibility Access(string id,bool manual = false) => string.IsNullOrEmpty(id)
+            ? publicCreation ? Visibility.Public : Visibility.Private
+            : id == infoId && manual == manualInfo ? updateVisibility : Visibility.Keep;
+        public void SelectInfo(string id,bool manual,InfoMode mode,Visibility access)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                customCreation = mode == InfoMode.Custom;
+                publicCreation = access == Visibility.Public;
+                return;
+            }
+            infoId = id;
+            manualInfo = manual;
+            updateInfo = mode;
+            updateVisibility = access;
+        }
+
         public string customName;
         public string UploadName => string.IsNullOrWhiteSpace(customName) ? source.name : customName.Trim();
         [NonSerialized] public NameCheck.Choice nameChoice;
@@ -66,10 +93,12 @@ namespace Faey.Uploads
             hiddenImage = null;
         }
 
-        public bool ReconcileThumbnail()
+        public bool ReconcileDestination()
         {
+            bool reset = !string.IsNullOrEmpty(infoId) && infoId != (manualInfo ? manualId?.Trim() : Blueprint);
+            if (reset) infoId = null;
             if (replacement == ThumbnailMode.Keep || !source ||
-                replacementId == (manualReplacement ? manualId?.Trim() : Blueprint)) return false;
+                replacementId == (manualReplacement ? manualId?.Trim() : Blueprint)) return reset;
             replacement = ThumbnailMode.Keep;
             return true;
         }
@@ -111,6 +140,7 @@ namespace Faey.Uploads
     [FilePath("UserSettings/FaeyUploadStudio.asset", FilePathAttribute.Location.ProjectFolder)]
     internal class UploadQueue : ScriptableSingleton<UploadQueue>
     {
+        public AvatarInfo defaultInfo = new();
         public string folder;
         [SerializeField] int selection = -1;
         public Platforms platforms
