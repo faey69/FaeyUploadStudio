@@ -163,10 +163,11 @@ namespace Faey.Uploads
             else PrefabUtility.RecordPrefabInstancePropertyModifications(pm);
         }
 
-        internal static string Check(Row r, string manualId = null)
+        internal static string Check(Row r, string manualId = null, ThumbnailMode? reviewed = null)
         {
             r.problem = null;
             if (!UploadQueue.Valid(r.Resolve())) return T("missing");
+            r.ReconcileThumbnail();
             if (manualId != null)
             {
                 if (!manualId.StartsWith("avtr_",StringComparison.Ordinal) ||
@@ -176,11 +177,9 @@ namespace Faey.Uploads
             else if (Q.Duplicate(r)) return T("duplicate");
             r.problem = UploadQueue.Missing(r.source);
             if (r.problem) return T("script",r.problem.name);
-            if (manualId == null && r.Blueprint == "")
-            {
-                if (r.needsId) return T("useList");
-                if (!string.IsNullOrEmpty(r.image) && AvatarThumbnail.OverridePath(r.image) == null) return T("image");
-            }
+            if (manualId == null && r.Blueprint == "" && r.needsId) return T("useList");
+            if ((reviewed ?? r.Mode(manualId ?? r.Blueprint,manualId != null)) == ThumbnailMode.Custom &&
+                !AvatarThumbnail.ValidImage(AvatarThumbnail.OverridePath(r.image))) return T("image");
             return "";
         }
 
@@ -237,6 +236,7 @@ namespace Faey.Uploads
             var data = await VRCApi.GetAvatar(id,true,token);
             token.ThrowIfCancellationRequested();
             VerifyDestination(data,id,owner);
+            if (row.remoteId != id) row.DisposePreview();
             row.remote = data.Name;
             row.remoteId = id;
             return data;
@@ -260,7 +260,7 @@ namespace Faey.Uploads
                     var manualId = plan.manual ? (row.manualId ?? "").Trim() : null;
                     var issue = Check(row,manualId);
                     if (issue != "") { Fail(row,issue); continue; }
-                    var item = new PlatformPlan.Item(row,manualId ?? row.Blueprint);
+                    var item = new PlatformPlan.Item(row,manualId ?? row.Blueprint,plan.manual);
                     var data = await Details(row,item.destination,plan.owner,cts.Token);
                     if (!item.Matches(row)) throw new Exception(T("owner"));
                     plan.items.Add(item);
@@ -274,7 +274,7 @@ namespace Faey.Uploads
             }
             if (stop || review.Count == 0) return false;
             plan.targets = plan.targets.Where(t => plan.items.Any(item => item.Includes(t))).ToArray();
-            return await Review.Ask(review,plan.targets) && !stop;
+            return await Review.Ask(review,plan) && !stop;
         }
 
         // Every pass uses the public single-target builder. Unity reloads scripts on a target change.
@@ -395,7 +395,7 @@ namespace Faey.Uploads
                 token.ThrowIfCancellationRequested();
                 if (!item.Matches(row) || !plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                     throw new Exception(T("owner"));
-                var issue = Check(row,overrideId);
+                var issue = Check(row,overrideId,item.thumbnail);
                 if (issue != "") throw new Exception(issue);
                 row.status = "review";
                 var data = await Details(row,id,plan.owner,token);
@@ -404,6 +404,7 @@ namespace Faey.Uploads
                     throw new Exception(T("owner"));
                 if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
                     throw new Exception(T("login"));
+                item.CheckImage(data.ImageUrl,i > 0);
                 row.attempt = i + 1;
                 row.status = "running";
                 Started = Now;
@@ -411,14 +412,15 @@ namespace Faey.Uploads
                 double previous = row.seconds;
                 try
                 {
-                    using var thumbnail = string.IsNullOrEmpty(id) ? new AvatarThumbnail(row,Q.SolidBackground) : null;
+                    using var thumbnail = AvatarThumbnail.Prepare(row,Q.SolidBackground,item.thumbnail);
                     token.ThrowIfCancellationRequested();
-                    await Publish(row,data,plan.manual,target =>
+                    await Publish(row,data,plan.manual,async target =>
                     {
                         token.ThrowIfCancellationRequested();
                         if (!plan.Valid(APIUser.CurrentUser?.id,EditorUserBuildSettings.activeBuildTarget))
                             throw new OperationCanceledException();
-                        return Upload(builder,target,data,thumbnail?.FileName,token);
+                        await Upload(builder,target,data,thumbnail?.FileName,token);
+                        item.Uploaded(row);
                     },last,followUp);
                     item.Advance(row,plan.manual && last);
                     return;

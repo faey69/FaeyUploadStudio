@@ -56,28 +56,53 @@ namespace Faey.Uploads
         internal sealed class Item
         {
             public string key, sourceId, destination, name, image;
-            public bool writeBack;
+            public bool writeBack, manual;
+            public ThumbnailMode thumbnail;
             public Platforms allowed;
             public bool Includes(BuildTarget target) => (allowed & Targets.Flag(target)) != 0;
-            public Item(Row row,string id)
+            public Item(Row row,string id,bool manual = false)
             {
                 allowed = row.allowed;
                 key = row.key;
                 sourceId = row.Blueprint;
                 destination = id ?? "";
+                this.manual = manual;
+                thumbnail = row.Mode(destination,manual);
                 name = row.source.name;
                 image = row.image ?? "";
                 writeBack = row.writeBack;
             }
 
             public bool Matches(Row row) => row.key == key && row.allowed == allowed && row.Resolve() && row.source.name == name &&
-                row.Blueprint == sourceId && (row.image ?? "") == image && row.writeBack == writeBack;
+                row.Blueprint == sourceId && (!manual || row.manualId?.Trim() == destination) &&
+                row.Mode(destination,manual) == thumbnail && (row.image ?? "") == image && row.writeBack == writeBack;
 
-            public void Advance(Row row,bool manual)
+            // A bundle failure can follow a successful image update. Require
+            // a new review if the remote image changed between attempts.
+            [NonSerialized] string originalImage;
+            public void CheckImage(string url,bool retry)
+            {
+                if (thumbnail == ThumbnailMode.Keep || destination == "") return;
+                if (retry && originalImage != url) throw new InvalidOperationException(T("thumbnail.changed"));
+                originalImage = url;
+            }
+
+            public void Uploaded(Row row)
+            {
+                if (destination != "" && thumbnail != ThumbnailMode.Keep)
+                {
+                    row.SelectMode(destination,ThumbnailMode.Keep,manual);
+                    row.DisposePreview();
+                    UploadQueue.instance.Store();
+                }
+                thumbnail = ThumbnailMode.Keep;
+            }
+
+            public void Advance(Row row,bool finalManual)
             {
                 if (string.IsNullOrEmpty(destination)) destination = row.createdId;
                 if (string.IsNullOrEmpty(destination)) throw new Batch.UnconfirmedUploadException();
-                if (!EditorUtility.IsPersistent(row.source) || (manual && writeBack))
+                if (!EditorUtility.IsPersistent(row.source) || (finalManual && writeBack))
                     sourceId = destination;
             }
         }

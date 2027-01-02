@@ -51,11 +51,34 @@ namespace Faey.Uploads
             return ext is ".png" or ".jpg" or ".jpeg" ? Path.GetFullPath(path) : null;
         }
 
-        public AvatarThumbnail(Row row, Color? background)
+        // Check the source bytes, not just the imported texture or its extension.
+        internal static bool ValidImage(string path)
         {
-            if (!string.IsNullOrEmpty(row.image))
+            if (path == null) return false;
+            Texture2D test = null;
+            try
             {
-                FileName = OverridePath(row.image) ?? throw new InvalidOperationException(T("image"));
+                var bytes = File.ReadAllBytes(path);
+                if (bytes.Length < 8 || !((bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71) ||
+                    (bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255))) return false;
+                test = new Texture2D(2,2);
+                return test.LoadImage(bytes,true);
+            }
+            catch (Exception) { return false; }
+            finally { if (test) Object.DestroyImmediate(test); }
+        }
+
+        public static AvatarThumbnail Prepare(Row row,Color? background,ThumbnailMode mode) =>
+            mode == ThumbnailMode.Keep ? null : new AvatarThumbnail(row,background,mode);
+
+        internal AvatarThumbnail(Row row, Color? background) : this(row,background,row.Mode("")) { }
+
+        AvatarThumbnail(Row row, Color? background,ThumbnailMode mode)
+        {
+            if (mode == ThumbnailMode.Custom)
+            {
+                FileName = OverridePath(row.image);
+                if (!ValidImage(FileName)) throw new InvalidOperationException(T("image"));
                 return;
             }
 

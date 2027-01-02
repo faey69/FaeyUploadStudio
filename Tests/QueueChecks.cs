@@ -178,6 +178,7 @@ namespace Faey.Uploads
                 Check(g.GetComponent<PipelineManager>().blueprintId == data.ID, "Instance ID");
                 return Task.CompletedTask;
             }
+            plan.items[0].Uploaded(prefab);
             plan.items[0].Advance(prefab,false);
             plan.index++;
             var restored = JsonUtility.FromJson<PlatformPlan>(JsonUtility.ToJson(plan));
@@ -200,7 +201,9 @@ namespace Faey.Uploads
             catch (OperationCanceledException) { Check(!temp && prefab.Blueprint == "", "Cancelled"); }
             Batch.Publish(prefab,data,true,Fake).GetAwaiter().GetResult();
             Check(prefab.Blueprint == data.ID, "Persist ID");
+            ReplacementChecks(prefab,data);
             Batch.SetId(prefab.source,"");
+            Check(prefab.ReconcileThumbnail() && prefab.Mode("") == ThumbnailMode.Automatic,"Detach clears request");
             var sceneRow = q.rows[1];
             Batch.SetId(b,"");
             try
@@ -268,15 +271,79 @@ namespace Faey.Uploads
             frame.Drag(new Vector2(50,-25),200,false);
             frame.Drag(new Vector2(200,120),200,true);
             Check(frame.x == .25f && frame.y == .125f && frame.yaw == -160 && frame.pitch == 90,"Pan and orbit");
+            prefab.SelectMode(prefab.manualId,ThumbnailMode.Automatic,true);
+            q.Move(prefab,3);
+            q.Refresh();
+            q.Move(prefab,2);
+            Check(q.rows[2].Mode(data.ID,true) == ThumbnailMode.Automatic,"Refresh and move preserve manual choice");
             q.rows[2].framing = frame;
             q.Store();
             Debug.Log("QUEUE PASS");
+        }
+
+        static void ReplacementChecks(Row row,VRCAvatar data)
+        {
+            string id = data.ID;
+            var legacy = JsonUtility.FromJson<Row>("{\"image\":\"old\"}");
+            Check(legacy.Mode(id) == ThumbnailMode.Keep && legacy.Mode("") == ThumbnailMode.Custom &&
+                new Row().Mode("") == ThumbnailMode.Automatic,"Legacy creation images never authorize updates");
+            Check(row.Mode(id) == ThumbnailMode.Keep && row.Mode(id,true) == ThumbnailMode.Keep,"Default keep");
+            row.SelectMode(id,ThumbnailMode.Custom);
+            Check(Batch.Check(row) == L10n.T("image") && Batch.Check(row,id) == "","Empty custom and manual isolation");
+            row.image = Guid.NewGuid().ToString("N");
+            Check(Batch.Check(row) == L10n.T("image"),"Missing custom");
+            row.SelectMode(id,ThumbnailMode.Automatic);
+            Check(Batch.Check(row) == "" && row.image.Length > 0,"Unused custom retained");
+            var item = new PlatformPlan.Item(row,id);
+            Batch.SetId(row.source,"other");
+            Check(!item.Matches(row) && row.Mode("other") == ThumbnailMode.Keep && row.ReconcileThumbnail(),"Changed ID");
+            Batch.SetId(row.source,id);
+            Check(row.Mode(id) == ThumbnailMode.Keep,"Returning to old ID does not rearm");
+            row.SelectMode(id,ThumbnailMode.Custom,true);
+            Check(Batch.Check(row,id) == L10n.T("image"),"Manual custom validation");
+            row.manualId = "other";
+            Check(row.ReconcileThumbnail() && row.Mode(id,true) == ThumbnailMode.Keep,"Manual ID change");
+            row.manualId = id;
+            row.SelectMode(id,ThumbnailMode.Automatic,true);
+            item = new PlatformPlan.Item(row,id,true);
+            foreach (var error in new Exception[] { new Exception(), new OperationCanceledException() })
+            {
+                try { Batch.Publish(row,data,true,g => Task.FromException(error)).GetAwaiter().GetResult(); }
+                catch (Exception e) when (e == error) { }
+                Check(item.Matches(row) && row.Mode(id,true) == ThumbnailMode.Automatic &&
+                    Batch.Retry(1,3,id,error) == !(error is OperationCanceledException),"Failure preserves reviewed choice");
+            }
+            item.CheckImage("before",false);
+            item.CheckImage("before",true);
+            try { item.CheckImage("after",true); Check(false,"Changed image must stop retry"); }
+            catch (InvalidOperationException e) { Check(e.Message == L10n.T("thumbnail.changed"),"Partial success warning"); }
+            Check(Review.ActionKey(item.thumbnail,false) == "thumbnail.replaceAuto" &&
+                Review.ActionKey(ThumbnailMode.Custom,false) == "thumbnail.replaceCustom" &&
+                Review.ActionKey(ThumbnailMode.Keep,false) == "thumbnail.keep","Review distinguishes updates");
+            item.Uploaded(row);
+            item.Advance(row,false);
+            var resumed = JsonUtility.FromJson<PlatformPlan.Item>(JsonUtility.ToJson(item));
+            Check(resumed.Matches(row) && resumed.thumbnail == ThumbnailMode.Keep &&
+                AvatarThumbnail.Prepare(row,null,resumed.thumbnail) == null && row.image.Length > 0,
+                "First success consumes replacement before later platform failures");
+            row.SelectMode(id,ThumbnailMode.Automatic);
+            var all = new PlatformPlan.Item(row,id) { allowed = Platforms.PC | Platforms.Android | Platforms.IOS };
+            foreach (var target in Targets.Order)
+            {
+                Check(all.Includes(target) && all.thumbnail == (target == BuildTarget.StandaloneWindows64 ?
+                    ThumbnailMode.Automatic : ThumbnailMode.Keep),"Only first platform replaces");
+                all.Uploaded(row);
+                all = JsonUtility.FromJson<PlatformPlan.Item>(JsonUtility.ToJson(all));
+            }
+            row.SelectMode(id,ThumbnailMode.Automatic);
         }
 
         public static void Reload()
         {
             var q = UploadQueue.instance;
             Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
+            Check(q.rows[2].Mode(q.rows[2].manualId,true) == ThumbnailMode.Automatic &&
+                q.rows[2].image.Length > 0,"Replacement and inactive custom GUID survive restart");
             var frame = q.rows[2].framing;
             Check(frame.Zoom == 2 && frame.x == .25f && frame.y == .125f && frame.yaw == -160 &&
                 frame.pitch == 90 && q.rows[1].framing.Zoom == 1,"Independent framing persists");
@@ -418,6 +485,42 @@ namespace Faey.Uploads
             Check(System.IO.File.Exists(path + ".png"), "Manual image preserved");
             row.image = Guid.NewGuid().ToString("N");
             Check(Batch.Check(row) == L10n.T("image"), "Missing override must not silently fall back");
+            string id = "avtr_12345678-1234-1234-1234-123456789012";
+            Batch.SetId(prefab,id);
+            row.image = A.AssetPathToGUID(path + ".png");
+            var original = System.IO.File.ReadAllBytes(path + ".png");
+            row.SelectMode(id,ThumbnailMode.Custom);
+            Check(Batch.Check(row) == "","Valid custom replacement");
+            using (var custom = AvatarThumbnail.Prepare(row,null,row.Mode(id)))
+                Check(System.IO.File.ReadAllBytes(custom.FileName).SequenceEqual(original),"Custom bytes");
+            row.SelectMode(id,ThumbnailMode.Automatic);
+            row.framing = new Framing { Zoom = 2, yaw = 35 };
+            var expected = AvatarThumbnail.Render(prefab,Color.red,row.framing);
+            using (var automatic = AvatarThumbnail.Prepare(row,Color.red,row.Mode(id)))
+            {
+                file = automatic.FileName;
+                Check(System.IO.File.ReadAllBytes(file).SequenceEqual(expected.EncodeToPNG()),"Replacement matches preview");
+            }
+            UnityEngine.Object.DestroyImmediate(expected);
+            new PlatformPlan.Item(row,id).Uploaded(row);
+            Check(!System.IO.File.Exists(file) && row.Mode(id) == ThumbnailMode.Keep && row.framing.Zoom == 2 &&
+                System.IO.File.ReadAllBytes(AvatarThumbnail.OverridePath(row.image)).SequenceEqual(original),"Cleanup and reuse");
+            row.SelectMode(id,ThumbnailMode.Custom);
+            var jpeg = path + ".jpg";
+            var sample = new Texture2D(8,8);
+            System.IO.File.WriteAllBytes(jpeg,sample.EncodeToJPG());
+            UnityEngine.Object.DestroyImmediate(sample);
+            A.ImportAsset(jpeg);
+            row.image = A.AssetPathToGUID(jpeg);
+            Check(Batch.Check(row) == "","JPEG replacement");
+            var corrupt = path + "-corrupt.png";
+            Check(A.CopyAsset(path + ".png",corrupt),"Copy synthetic image");
+            row.image = A.AssetPathToGUID(corrupt);
+            System.IO.File.WriteAllText(corrupt,"invalid");
+            try { Check(Batch.Check(row) == L10n.T("image"),"Reject invalid bytes even with cached import"); }
+            finally { A.DeleteAsset(corrupt); }
+            row.image = A.AssetPathToGUID(path + ".prefab");
+            Check(Batch.Check(row) == L10n.T("image"),"Unsupported extension");
             var preview = AvatarThumbnail.Render(root,Color.green);
             Check(preview.GetPixel(0,0).g > .8f && !root.activeSelf && !hidden.activeSelf &&
                 RenderTexture.active == prior, "Scene state and background");
