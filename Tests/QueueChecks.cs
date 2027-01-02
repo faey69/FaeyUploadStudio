@@ -25,6 +25,9 @@ namespace Faey.Uploads
             string root = "Assets/Test" + Guid.NewGuid().ToString("N");
             var q = UploadQueue.instance;
             q.rows.Clear();
+            q.ResetSettings();
+            Check(q.retries == 0 && q.onError == ErrorAction.Continue && !q.saveNewPrefabIds &&
+                !Batch.Retry(1,q.retries,"avtr_test",new Exception()),"Safe upload defaults");
             foreach (var height in new[] { 40f, 84f, 130f })
             {
                 var (box,close) = Notice.Split(new Rect(7,12,330,height));
@@ -110,6 +113,8 @@ namespace Faey.Uploads
                 !Batch.Retry(1,3,"avtr_test",new Batch.UnconfirmedUploadException()),"No retry after refusal or uncertain upload");
             var prefab = q.rows[2];
             var data = new VRCAvatar { ID = "avtr_12345678-1234-1234-1234-123456789012" };
+            AgreementChecks(a,b,z,data.ID);
+            WriteBackChecks(root,z,data.ID);
             Check(Batch.Confirmed(null,data.ID,data.ID) && Batch.Confirmed(data.ID,data.ID,data.ID) &&
                 !Batch.Confirmed(null,null,null) && !Batch.Confirmed("",data.ID,null) &&
                 !Batch.Confirmed(null,data.ID,"other") && !Batch.Confirmed(data.ID,"other","other"),
@@ -276,9 +281,98 @@ namespace Faey.Uploads
             q.Refresh();
             q.Move(prefab,2);
             Check(q.rows[2].Mode(data.ID,true) == ThumbnailMode.Automatic,"Refresh and move preserve manual choice");
+            q.saveNewPrefabIds = true;
+            q.retries = 2;
+            prefab.uploadFailure = "original failure";
+            prefab.error = Batch.Check(prefab);
+            Check(prefab.error == L10n.T("useList") && prefab.FailureLog == "original failure","Preserve failure on precheck");
             q.rows[2].framing = frame;
             q.Store();
             Debug.Log("QUEUE PASS");
+        }
+
+        static void AgreementChecks(GameObject fresh,GameObject existing,GameObject asset,string id)
+        {
+            var a = new Row { source = fresh, key = "new", allowed = Platforms.PC };
+            var b = new Row { source = existing, key = "update", allowed = Platforms.PC };
+            var c = new Row { source = asset, key = "manual", manualId = id, allowed = Platforms.PC };
+            var plan = new PlatformPlan { owner = "test", targets = Targets.Order };
+            plan.items.Add(new PlatformPlan.Item(a,""));
+            plan.items.Add(new PlatformPlan.Item(b,b.Blueprint));
+            plan.items.Add(new PlatformPlan.Item(c,id,true));
+            var review = new System.Collections.Generic.Dictionary<Row,VRCAvatar> {
+                [a] = new VRCAvatar(),
+                [b] = new VRCAvatar { ID = b.Blueprint, AuthorId = plan.owner },
+                [c] = new VRCAvatar { ID = id, AuthorId = plan.owner }
+            };
+            int calls = 0;
+            PipelineManager temporary = null;
+            Task Prompt(PipelineManager pipeline,VRCAvatar data)
+            {
+                calls++;
+                Check(pipeline.blueprintId == data.ID && data.ID == (calls == 1 ? b.Blueprint : id),
+                    "SDK checks only existing reviewed IDs in order");
+                if (data.ID == id) temporary = pipeline;
+                return Task.CompletedTask;
+            }
+            bool Run(Func<PipelineManager,VRCAvatar,Task> prompt) =>
+                Batch.Agreements(plan,review,() => true,prompt).GetAwaiter().GetResult();
+            Check(Run(Prompt) && calls == 2 && !temporary && c.Blueprint == "" && !a.needsId &&
+                plan.targets.Length == 1,"No source changes, reservations or extra platform prompts");
+            calls = 0;
+            Check(!Run((p,d) => { calls++; throw new VRC.SDKBase.Editor.OwnershipException("Declined"); }) &&
+                calls == 1 && Batch.Active == null,"Declining stops the batch before the next agreement");
+            calls = 0;
+            c.manualId = "changed";
+            Check(!Run(Prompt) && calls == 1,"Changed manual destination blocks consent");
+            c.manualId = id;
+            review[b] = new VRCAvatar { ID = b.Blueprint, AuthorId = plan.owner, Lock = true };
+            calls = 0;
+            Check(!Run(Prompt) && calls == 0,"No agreement for Marketplace content");
+            review[b] = new VRCAvatar { ID = b.Blueprint, AuthorId = "other" };
+            Check(!Run(Prompt) && calls == 0,"Wrong owner blocks prompts");
+        }
+
+        static void WriteBackChecks(string root,GameObject asset,string id)
+        {
+            var q = UploadQueue.instance;
+            var row = new Row { source = asset };
+            Check(!new PlatformPlan.Item(row,"").saveNewId,"New prefab write-back opt-in");
+            q.saveNewPrefabIds = true;
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            var sceneRow = new Row { source = instance };
+            Check(!new PlatformPlan.Item(sceneRow,"").saveNewId && !new PlatformPlan.Item(row,id,true).saveNewId,
+                "Never opt in a scene instance or manual destination");
+            var variant = PrefabUtility.SaveAsPrefabAsset(instance,root + "/Sub/Variant.prefab");
+            Task Assign(GameObject target)
+            {
+                target.GetComponent<PipelineManager>().blueprintId = id;
+                return Task.CompletedTask;
+            }
+            Batch.Publish(sceneRow,new VRCAvatar(),false,Assign).GetAwaiter().GetResult();
+            Check(sceneRow.Blueprint == id && row.Blueprint == "","Instance cannot write through to base");
+            UnityEngine.Object.DestroyImmediate(instance);
+            var outfit = new Row { source = variant };
+            var item = new PlatformPlan.Item(outfit,"");
+            Check(item.saveNewId,"Reviewed new prefab");
+            try
+            {
+                Batch.Publish(outfit,new VRCAvatar(),false,g => throw new OperationCanceledException(),
+                    saveNewId:true).GetAwaiter().GetResult();
+                Check(false,"Expected cancellation");
+            }
+            catch (OperationCanceledException) { Check(outfit.Blueprint == "","No write on cancellation"); }
+            Batch.Publish(outfit,new VRCAvatar(),false,Assign,last:false,saveNewId:true).GetAwaiter().GetResult();
+            Check(outfit.Blueprint == "" && outfit.createdId == id,"Defer until last platform");
+            item.Advance(outfit,false);
+            item = JsonUtility.FromJson<PlatformPlan.Item>(JsonUtility.ToJson(item));
+            Batch.Publish(outfit,new VRCAvatar { ID = id },false,g => Task.CompletedTask,
+                followUp:true,saveNewId:item.saveNewId).GetAwaiter().GetResult();
+            Check(outfit.Blueprint == id && row.Blueprint == "","Save only to variant after last platform");
+            Batch.Publish(row,new VRCAvatar(),false,Assign,saveNewId:true).GetAwaiter().GetResult();
+            Check(row.Blueprint == id && !new PlatformPlan.Item(row,id).saveNewId,"Single platform ID saved");
+            Batch.SetId(asset,"");
+            q.saveNewPrefabIds = false;
         }
 
         static void ReplacementChecks(Row row,VRCAvatar data)
@@ -341,6 +435,8 @@ namespace Faey.Uploads
         public static void Reload()
         {
             var q = UploadQueue.instance;
+            Check(q.saveNewPrefabIds && q.retries == 2 && q.rows[2].FailureLog == "original failure",
+                "Write-back, retries and last failure persist");
             Check(q.rows.All(r => !r.expanded), "Foldouts reset on reload");
             Check(q.rows[2].Mode(q.rows[2].manualId,true) == ThumbnailMode.Automatic &&
                 q.rows[2].image.Length > 0,"Replacement and inactive custom GUID survive restart");
@@ -368,7 +464,7 @@ namespace Faey.Uploads
             q.ResetSettings();
             Check(q.restoreTarget && q.platforms == Targets.Flag(EditorUserBuildSettings.activeBuildTarget),"Default to current target and return");
             Check(q.onError == ErrorAction.Continue && q.freeMemory,"Default error and memory settings");
-            Check(q.delay == 5 && q.retries == 3 && q.beep && !q.hide && Batch.Hook == "", "Restore upload defaults");
+            Check(q.delay == 5 && q.retries == 0 && !q.saveNewPrefabIds && q.beep && !q.hide && Batch.Hook == "", "Restore upload defaults");
             Check(q.SceneBackground && q.background == new Color(.35f,.43f,.56f,1f), "Restore thumbnail defaults");
             Check(q.folder == folder && q.rows.SequenceEqual(order) && JsonUtility.ToJson(q.rows[2]) == rows,
                 "Reset preserves folder, queue order, selection and saved IDs");

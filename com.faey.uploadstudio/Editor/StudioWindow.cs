@@ -226,6 +226,8 @@ namespace Faey.Uploads
                 }
             }
             Q.restoreTarget = EditorGUILayout.ToggleLeft(new GUIContent(T("platform.return"),T("platform.return.tooltip")),Q.restoreTarget);
+            Q.saveNewPrefabIds = EditorGUILayout.ToggleLeft(T("prefab.save"),Q.saveNewPrefabIds);
+            if (Q.saveNewPrefabIds) GUILayout.Label(T("prefab.hint"),EditorStyles.wordWrappedMiniLabel);
             Q.hide = EditorGUILayout.ToggleLeft(T("hide"),Q.hide);
             Q.freeMemory = EditorGUILayout.ToggleLeft(new GUIContent(T("memory"),T("memory.tooltip")),Q.freeMemory);
             Q.beep = EditorGUILayout.ToggleLeft(T("sound"),Q.beep);
@@ -357,8 +359,9 @@ namespace Faey.Uploads
                     detail == T("image") && AvatarThumbnail.OverridePath(r.image) == null;
                 if (!r.errorHidden && detail != warning && !imageWarning &&
                     Notice.Draw(detail,MessageType.Error,true)) r.errorHidden = true;
-                if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = r.error;
             }
+            if (!string.IsNullOrEmpty(r.FailureLog) && GUILayout.Button(T("copy")))
+                EditorGUIUtility.systemCopyBuffer = r.FailureLog;
             if (id != "" && GUILayout.Button(T("detach")) &&
                 EditorUtility.DisplayDialog(T("detach"),T("detachAsk",r.source.name,id),T("detach"),T("cancel")))
             {
@@ -558,6 +561,8 @@ namespace Faey.Uploads
             GUILayout.Label(Targets.Name(EditorUserBuildSettings.activeBuildTarget) +
                 (Batch.Active != null ? " · " + Batch.Active.label + " · " + T(Batch.Active.status) : ""),
                 EditorStyles.wordWrappedLabel);
+            if (Batch.Active?.status == "consent")
+                GUILayout.Label(Batch.Active.remote + "\n" + Batch.Active.remoteId,EditorStyles.wordWrappedLabel);
             using var line = new EditorGUILayout.HorizontalScope();
             if (Batch.Until > Batch.Now && GUILayout.Button(T("now",(int)Math.Ceiling(Batch.Until-Batch.Now)))) Batch.Until = 0;
             using (new EditorGUI.DisabledScope(Batch.Active == null))

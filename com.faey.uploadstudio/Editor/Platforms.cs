@@ -56,7 +56,7 @@ namespace Faey.Uploads
         internal sealed class Item
         {
             public string key, sourceId, destination, name, image;
-            public bool writeBack, manual;
+            public bool writeBack, manual, saveNewId;
             public ThumbnailMode thumbnail;
             public Platforms allowed;
             public bool Includes(BuildTarget target) => (allowed & Targets.Flag(target)) != 0;
@@ -71,6 +71,8 @@ namespace Faey.Uploads
                 name = row.source.name;
                 image = row.image ?? "";
                 writeBack = row.writeBack;
+                saveNewId = !manual && destination == "" && sourceId == "" &&
+                    EditorUtility.IsPersistent(row.source) && UploadQueue.instance.saveNewPrefabIds;
             }
 
             public bool Matches(Row row) => row.key == key && row.allowed == allowed && row.Resolve() && row.source.name == name &&
@@ -102,7 +104,7 @@ namespace Faey.Uploads
             {
                 if (string.IsNullOrEmpty(destination)) destination = row.createdId;
                 if (string.IsNullOrEmpty(destination)) throw new Batch.UnconfirmedUploadException();
-                if (!EditorUtility.IsPersistent(row.source) || (finalManual && writeBack))
+                if (!EditorUtility.IsPersistent(row.source) || (finalManual && writeBack) || (saveNewId && row.Blueprint == destination))
                     sourceId = destination;
             }
         }

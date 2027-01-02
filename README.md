@@ -65,9 +65,13 @@ Each new avatar uses one SDK-assigned ID across platforms. Expand a row to see c
 
 ## Upload
 
-**Build & Upload** prepares the selected rows for the selected platforms. Review the eligible avatars, destination IDs and targets. Marketplace-linked avatars are skipped so sellers can use the SDK Builder’s warning and moderator notes. **Continue** starts the queue. **Cancel** leaves without uploading.
+**Build & Upload** prepares the selected rows for the selected platforms. Review the eligible avatars, destination IDs and targets. Marketplace-linked avatars are skipped so sellers can use the SDK Builder’s warning and moderator notes. **Continue** starts the SDK checks. **Cancel** leaves without uploading.
 
-Both new avatars and updates use the VRChat SDK’s public `BuildAndUpload` method. Keep the SDK Builder visible and respond to any ownership or other prompts there or in Unity. The queue may pause for each avatar. Continuing the review does not grant consent. The SDK assigns new IDs and may clear them after a failed build or declined agreement.
+Both new avatars and updates use the VRChat SDK’s public `BuildAndUpload` method. Keep the SDK Builder visible and respond to any ownership or other prompts there or in Unity. Continuing the review does not grant consent. The SDK assigns new IDs and may clear them after a failed build or declined agreement.
+
+For existing IDs, including manual destinations, Upload Studio invokes the [public SDK](https://creators.vrchat.com/sdk/public-sdk-api/) agreement check in queue order before the first build or platform switch. Check the current name and ID in Upload Studio. Answer each prompt yourself. A declined or unverified upfront agreement stops the batch before any builds. VRChat manages consent per ID and Unity session and may prompt again. New avatars receive an ID inside the SDK creation flow, so their prompts can still appear during the batch.
+
+既存 ID（手動指定を含む）の権利確認は、最初のビルドやプラットフォーム切り替えの前にキューの順番で行います。Upload Studio に表示される名前と ID を確認し、VRChat SDK の各ダイアログにご自身で回答してください。事前確認を拒否した場合や確認できなかった場合は、ビルドを開始しません。Unity の再起動後などに再確認を求められる場合があります。新規アバターは作成時に ID が発行されるため、一括処理の途中で確認が表示されることがあります。
 
 Successful items become unchecked. **Skip** requests cancellation of the current item. **Stop** also prevents the next one from starting. Some SDK operations must finish before cancellation takes effect. **Start Now** ends the delay. Existing avatar updates can retry up to three times. Ownership refusals and unconfirmed SDK success notifications do not trigger automatic retries. First uploads never retry automatically because a record may already exist. Check VRChat before retrying any interrupted operation. A reserved ID alone does not confirm success.
 
@@ -77,6 +81,8 @@ Expand **Avatars started without IDs** after the batch. The list retains new upl
 
 Scene uploads use the scene instance. Save your scene to keep ID or visibility changes. Prefab uploads use temporary instances. The manual ID stays local unless you enable **Also save the ID to the prefab after success**. Removing a row also removes its local history.
 
+If an earlier creation attempt left no ID on the source, check your online avatars before trying again. This safeguard prevents accidental duplicates. **Copy Failure Log** retains the latest upload failure across local prechecks. If you have verified no avatar was created, removing and re-adding the row lets you start fresh but discards its saved settings and history.
+
 ## Responsible use / ご利用にあたって
 
 Faey Upload Studio is an independent tool unaffiliated with VRChat. Upload only material you own or have permission to upload, including outfits and accessories. Respect asset licenses, the [VRChat Terms of Service](https://hello.vrchat.com/legal) and [Community Guidelines](https://hello.vrchat.com/community-guidelines). Check each destination and back up your project. An update can overwrite existing online content.
@@ -85,7 +91,11 @@ Faey Upload Studio は VRChat 非公式のツールです。衣装やアクセ�
 
 ## Settings and privacy
 
-**Reset** at the bottom right of Settings selects the active platform, enables returning to it and restores a five-second delay, three retries for updates, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, per-avatar platform choices, selected folder, custom thumbnails and language stay unchanged.
+**Reset** at the bottom right of Settings selects the active platform, enables returning to it and restores a five-second delay, zero retries, automatic prefab ID saving off, the Scene view background, scene deactivation off and completion sound on. It asks before clearing a configured webhook. Your queue, per-avatar platform choices, selected folder, custom thumbnails and language stay unchanged.
+
+**Save Blueprint IDs to prefab assets after upload** is off by default. Enable it to save a newly created avatar’s ID to the reviewed Project prefab after all selected platforms succeed. Check the asset path in the review. Changing a shared base can affect instances and variants that inherit the ID. Uploading a Hierarchy instance never applies the ID to its base prefab. Manual destinations keep their separate per-row checkbox.
+
+**アップロード後にプレハブアセットに Blueprint ID を保存** は初期設定ではオフです。有効にすると、選択した全プラットフォームで成功した後、確認画面に表示されたプレハブに新規 ID を保存します。元のプレハブを変更すると、インスタンスやバリアントに ID が継承される場合があります。Hierarchy からのアップロードでは元のプレハブを変更しません。手動指定の ID は項目ごとのチェックボックスで設定します。
 
 **Deactivate scene avatars after successful upload** turns off the scene avatar's root GameObject, like clearing the active checkbox in the Inspector. The Hierarchy eye icon and prefab assets stay unchanged.
 
@@ -93,7 +103,7 @@ Faey Upload Studio は VRChat 非公式のツールです。衣装やアクセ�
 
 **Free memory between uploads** is on by default. Unity unloads unused assets and runs garbage collection between avatar tasks. Turn it off to avoid cleanup delays. **Reset** restores both defaults.
 
-**Retry Failed Uploads** sets the number of additional attempts for existing avatars. Zero turns off retries. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is kept in Unity’s session state until the Editor closes. Only counts and elapsed time are sent. The queue, manual IDs, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
+**Retry Failed Uploads** sets the number of additional attempts for existing avatars. The default is zero, so a failed upload moves on under **Continue**. Existing projects retain their saved values. Settings also include delay, completion sound and an optional HTTPS webhook for Discord, Slack or Feishu. The endpoint is kept in Unity’s session state until the Editor closes. Only counts and elapsed time are sent. The queue, manual IDs, remote names and diagnostic logs stay in UserSettings/FaeyUploadStudio.asset. Keep this file private. Check logs before sharing them.
 
 Upload Studio supports English and Japanese only. The language menu uses the shared Faey Studio preference. **Auto / 自動** selects Japanese on Japanese systems and English elsewhere. SDK agreement text and raw diagnostics use the SDK's original wording.
 

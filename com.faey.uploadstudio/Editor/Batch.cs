@@ -274,7 +274,71 @@ namespace Faey.Uploads
             }
             if (stop || review.Count == 0) return false;
             plan.targets = plan.targets.Where(t => plan.items.Any(item => item.Includes(t))).ToArray();
-            return await Review.Ask(review,plan) && !stop;
+            if (!await Review.Ask(review,plan) || stop) return false;
+            return await Agreements(plan,review,
+                () => APIUser.CurrentUser?.id == plan.owner && APIUser.CurrentUser.canPublishAvatars &&
+                    EditorUserBuildSettings.activeBuildTarget == plan.original &&
+                    !EditorApplication.isPlayingOrWillChangePlaymode,
+                (pipeline,data) => VRCCopyrightAgreement.CheckCopyrightAgreement(pipeline,data));
+        }
+
+        // The SDK owns both the dialog and the consent record. Run it serially
+        // for reviewed updates before any build or switch. Creation needs the
+        // ID reserved inside BuildAndUpload, so leave its check to the builder.
+        internal static async Task<bool> Agreements(PlatformPlan plan,Dictionary<Row,VRCAvatar> review,
+            Func<bool> ready,Func<PipelineManager,VRCAvatar,Task> prompt)
+        {
+            foreach (var item in plan.items.ToArray())
+            {
+                if (stop) return false;
+                if (string.IsNullOrEmpty(item.destination)) continue;
+                var row = review.Keys.Single(r => r.key == item.key);
+                var data = review[row];
+                Active = row;
+                row.status = "consent";
+                using var cts = new CancellationTokenSource();
+                current = cts;
+                GameObject temporary = null;
+                try
+                {
+                    if (!ready() || !item.Matches(row)) throw new Exception(T("owner"));
+                    VerifyDestination(data,item.destination,plan.owner);
+                    var pipeline = row.source.GetComponent<PipelineManager>();
+                    if (item.manual && (!pipeline || pipeline.blueprintId != item.destination))
+                    {
+                        // Do not change the source just to check a manual ID.
+                        temporary = new GameObject(row.label) { hideFlags = HideFlags.HideAndDontSave };
+                        temporary.SetActive(false);
+                        pipeline = temporary.AddComponent<PipelineManager>();
+                        pipeline.blueprintId = item.destination;
+                    }
+                    if (!pipeline || pipeline.blueprintId != item.destination) throw new Exception(T("owner"));
+                    await prompt(pipeline,data);
+                    cts.Token.ThrowIfCancellationRequested();
+                    if (!ready() || !item.Matches(row)) throw new Exception(T("owner"));
+                    row.status = "ready";
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    row.status = "skipped";
+                    plan.items.Remove(item);
+                }
+                catch (Exception e)
+                {
+                    // A declined or unverified agreement never starts a batch.
+                    Fail(row,e.ToString());
+                    Message = T("consent.stopped",row.label);
+                    return false;
+                }
+                finally
+                {
+                    if (temporary) UnityEngine.Object.DestroyImmediate(temporary);
+                    current = null;
+                    Active = null;
+                }
+            }
+            plan.targets = plan.targets.Where(t => plan.items.Any(item => item.Includes(t))).ToArray();
+            return !stop && plan.items.Count > 0;
         }
 
         // Every pass uses the public single-target builder. Unity reloads scripts on a target change.
@@ -323,7 +387,7 @@ namespace Faey.Uploads
                         row.completed |= Targets.Flag(plan.Target);
                         row.included = false;
                         row.status = plan.LastFor(item) ? "success" : "ready";
-                        row.error = "";
+                        row.error = row.uploadFailure = "";
                     }
                     catch (SellerException e)
                     {
@@ -334,7 +398,8 @@ namespace Faey.Uploads
                     catch (OperationCanceledException) { row.status = "skipped"; plan.items.Remove(item); }
                     catch (Exception e)
                     {
-                        Fail(row,Targets.Name(plan.Target) + " · " + e);
+                        row.uploadFailure = Targets.Name(plan.Target) + " · " + e;
+                        Fail(row,row.uploadFailure);
                         plan.items.Remove(item);
                     }
                     finally
@@ -421,7 +486,7 @@ namespace Faey.Uploads
                             throw new OperationCanceledException();
                         await Upload(builder,target,data,thumbnail?.FileName,token);
                         item.Uploaded(row);
-                    },last,followUp);
+                    },last,followUp,item.saveNewId);
                     item.Advance(row,plan.manual && last);
                     return;
                 }
@@ -445,7 +510,7 @@ namespace Faey.Uploads
         }
 
         internal static async Task Publish(Row r, VRCAvatar data, bool manual, Func<GameObject,Task> upload,
-            bool last = true,bool followUp = false)
+            bool last = true,bool followUp = false,bool saveNewId = false)
         {
             var source = r.source;
             string before = r.Blueprint;
@@ -476,12 +541,17 @@ namespace Faey.Uploads
                     if (manual || (followUp && prefab && before == "")) SetId(target,data.ID);
                     if (target.GetComponent<PipelineManager>().blueprintId != data.ID) throw new Exception(T("owner"));
                     await upload(target);
-                    if (last && manual && prefab && r.writeBack)
-                    {
-                        if (!source || r.Blueprint != before) throw new LocalSaveException(T("save",data.ID),null);
-                        try { SetId(source,data.ID); }
-                        catch (Exception e) { throw new LocalSaveException(T("save",data.ID),e); }
-                    }
+                }
+                // Only write after the final confirmed upload. The setting never
+                // authorizes a manual destination or a write through a scene instance.
+                if (last && prefab && (manual ? r.writeBack : saveNewId))
+                {
+                    var id = manual ? data.ID : r.createdId;
+                    if (!source || r.source != source || r.Blueprint != before || string.IsNullOrEmpty(id) ||
+                        (!manual && (before != "" || (!string.IsNullOrEmpty(data.ID) && (!followUp || data.ID != id)))))
+                        throw new LocalSaveException(T("save",id),null);
+                    try { SetId(source,id); }
+                    catch (Exception e) { throw new LocalSaveException(T("save",id),e); }
                 }
                 if (last && !prefab && Q.hide) active = false;
             }

@@ -11,7 +11,7 @@ namespace Faey.Uploads
     internal sealed class Review : EditorWindow
     {
         TaskCompletionSource<bool> answer;
-        List<(string source,string destination,string targets,string action)> avatars;
+        List<(string source,string destination,string targets,string action,string savePath)> avatars;
         string platforms;
         int replacements;
 
@@ -37,11 +37,13 @@ namespace Faey.Uploads
             {
                 var data = pair.Value;
                 bool fresh = string.IsNullOrEmpty(data.ID);
-                var mode = plan.items.Single(i => i.key == pair.Key.key).thumbnail;
+                var item = plan.items.Single(i => i.key == pair.Key.key);
+                var mode = item.thumbnail;
                 if (!fresh && mode != ThumbnailMode.Keep) window.replacements++;
                 window.creating |= fresh;
                 window.avatars.Add((pair.Key.source.name,fresh ? null : data.Name + "\n" + data.ID,
-                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0)),ActionKey(mode,fresh)));
+                    Targets.Names(targets.Where(t => (pair.Key.allowed & Targets.Flag(t)) != 0)),ActionKey(mode,fresh),
+                    item.saveNewId ? AssetDatabase.GetAssetPath(pair.Key.source) : null));
             }
             window.ShowUtility();
             return window.answer.Task;
@@ -58,7 +60,8 @@ namespace Faey.Uploads
             if (replacements > 0) EditorGUILayout.HelpBox(T("thumbnail.warning",replacements),MessageType.Warning);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             foreach (var item in avatars)
-                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) + "\n" + item.targets + "\n" + T(item.action),EditorStyles.helpBox);
+                GUILayout.Label(item.source + "  →  " + (item.destination ?? T("new")) + "\n" + item.targets + "\n" + T(item.action) +
+                    (item.savePath == null ? "" : "\n" + T("prefab.review",item.savePath)),EditorStyles.helpBox);
             EditorGUILayout.EndScrollView();
             if (!promptHidden) promptHidden = Notice.Draw(T("sdkPrompt"),MessageType.Info);
             if (EditorGUILayout.LinkButton(T("terms"))) Application.OpenURL("https://hello.vrchat.com/legal");
