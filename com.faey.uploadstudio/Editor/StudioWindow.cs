@@ -106,7 +106,7 @@ namespace Faey.Uploads
             {
                 GUILayout.Label(position.width < 395 ? "FAEY / Upload Studio" : "FAEY    /    Upload Studio",EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("0.1.0",EditorStyles.miniLabel);
+                GUILayout.Label("1.0.0",EditorStyles.miniLabel);
                 Selector();
             }
             if (Batch.ShowResults && !settings && !Batch.Busy && !shown)
