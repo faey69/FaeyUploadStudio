@@ -505,6 +505,11 @@ namespace Faey.Uploads
                         row.status = plan.LastFor(item) ? "success" : "ready";
                         row.error = row.uploadFailure = "";
                     }
+                    catch (PostUploadException e)
+                    {
+                        RecordWarning(row,plan.Target,e);
+                        plan.items.Remove(item);
+                    }
                     catch (SellerException e)
                     {
                         row.status = "skipped";
@@ -562,8 +567,19 @@ namespace Faey.Uploads
             }
         }
 
-        static string Summary(Row[] rows,double start) => T("summary",rows.Count(r => r.status == "success"),
-            rows.Count(r => r.status == "failed"),rows.Count(r => r.status is "skipped" or "ready"),(int)(Now-start));
+        internal static void RecordWarning(Row row,BuildTarget target,PostUploadException warning)
+        {
+            row.completed |= Targets.Flag(target);
+            row.included = false;
+            row.status = "uploadedWarning";
+            row.errorHidden = false;
+            row.error = warning.Message;
+            row.uploadFailure = Targets.Name(target) + " · " + warning;
+        }
+
+        internal static string Summary(Row[] rows,double start) => T("summary",rows.Count(r => r.status == "success"),
+            rows.Count(r => r.status == "failed"),rows.Count(r => r.status is "skipped" or "ready"),(int)(Now-start),
+            rows.Count(r => r.status == "uploadedWarning"));
 
         static async Task UploadRow(PlatformPlan plan,PlatformPlan.Item item,Row row,CancellationToken token)
         {
@@ -594,8 +610,7 @@ namespace Faey.Uploads
                 if (!VRCSdkControlPanel.TryGetBuilder<IVRCSdkAvatarBuilderApi>(out var builder))
                     throw new Exception(T("login"));
                 if (!followUp) data = item.info.Apply(data);
-                else if (data.ReleaseStatus != item.info.release || data.Name != item.info.name ||
-                    !item.info.after.SameFields(AvatarInfo.Read(data)))
+                else if (!item.info.MatchesUploaded(data) || !item.info.after.SameStyles(AvatarInfo.Read(data)))
                     throw new InvalidOperationException(T("info.changed"));
                 item.CheckImage(data.ImageUrl,i > 0);
                 row.attempt = i + 1;
@@ -726,7 +741,7 @@ namespace Faey.Uploads
             finally { builder.OnSdkUploadSuccess -= Success; }
         }
 
-        sealed class PostUploadException : Exception
+        internal sealed class PostUploadException : Exception
         {
             public PostUploadException(string message, Exception inner) : base(message,inner) { }
         }

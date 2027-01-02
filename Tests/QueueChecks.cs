@@ -258,7 +258,7 @@ namespace Faey.Uploads
                 {
                     string value = other[pair.Key];
                     Check(!string.IsNullOrWhiteSpace(value),pair.Key);
-                    string.Format(value,1,2,3,4);
+                    string.Format(value,1,2,3,4,5);
                     for (int n = 0; n < 4; n++)
                         Check(value.Contains("{" + n + "}") == pair.Value.Contains("{" + n + "}"),pair.Key);
                 }
@@ -330,6 +330,7 @@ namespace Faey.Uploads
             try
             {
                 InfoPlan.styles = new() { new() { StyleName = "A", ID = "styleA" }, new() { StyleName = "B", ID = "styleB" } };
+                BlankDescriptionChecks(fresh);
                 changed.Styles = default;
                 var correction = saved.StyleCorrection(changed);
                 Check(correction.Styles.Primary == "styleA" && correction.Styles.Secondary == "styleB" &&
@@ -349,6 +350,53 @@ namespace Faey.Uploads
                 "Author tag rules");
             q.rows[2].customInfo = row.customInfo;
             q.rows[2].SelectInfo(q.rows[2].manualId,true,InfoMode.Custom,Visibility.Private);
+        }
+
+        static void BlankDescriptionChecks(VRCAvatar fresh)
+        {
+            var row = new Row();
+            var fields = new AvatarInfo { primary = "A", warnings = new() { "content_sex" } };
+            var plan = InfoPlan.Create(row,fresh,false,false,fields);
+            var online = plan.Apply(fresh);
+            online.ID = "new-id";
+            online.Styles = default;
+            Check(plan.MatchesUploaded(online),"Empty descriptions still match");
+            online.Description = online.Name;
+            var corrected = plan.StyleCorrection(online);
+            Check(corrected.Styles.Primary == "styleA" && corrected.Description == online.Name &&
+                corrected.Tags == online.Tags && plan.after.description == "","Preserve the returned description during style repair");
+            var resumed = JsonUtility.FromJson<InfoPlan>(JsonUtility.ToJson(plan));
+            Check(resumed.MatchesUploaded(online),"Name fallback survives platform reload");
+            var update = online;
+            update.Description = "";
+            Check(!InfoPlan.Create(row,update,false,false,fields).MatchesUploaded(online),"Existing ID stays strict");
+            fields.description = "Reviewed";
+            Check(!InfoPlan.Create(row,fresh,false,false,fields).MatchesUploaded(online),"Explicit descriptions stay strict");
+            var drift = online;
+            drift.Description += "!";
+            Check(!plan.MatchesUploaded(drift),"Exact name required");
+            drift = online;
+            drift.Tags = new();
+            Check(!plan.MatchesUploaded(drift),"Missing warning blocks correction");
+            drift = online;
+            drift.ReleaseStatus = "public";
+            Check(!plan.MatchesUploaded(drift),"Visibility drift blocks correction");
+            drift = online;
+            drift.Name = "Changed";
+            Check(!plan.MatchesUploaded(drift),"Renames block correction");
+
+            var warning = new Batch.PostUploadException("Style check",new InvalidOperationException());
+            row.completed = Platforms.Android;
+            row.createdId = online.ID;
+            row.needsId = row.creationConfirmed = true;
+            Batch.RecordWarning(row,BuildTarget.StandaloneWindows64,warning);
+            var result = JsonUtility.FromJson<Row>(JsonUtility.ToJson(row));
+            Check(result.status == "uploadedWarning" && !result.included && result.HasResult &&
+                result.createdId == online.ID && result.creationConfirmed && !result.CanRetryNew("me") &&
+                result.completed == (Platforms.PC | Platforms.Android) && result.FailureLog.Contains("Style check") &&
+                !Batch.Retry(1,3,online.ID,warning),"Confirmed upload with warning persists without retry");
+            Check(Batch.Summary(new[] { result, new Row { status = "success" }, new Row { status = "success" } },
+                Batch.Now) == L10n.T("summary",2,0,0,0,1),"Separate warning count for the three-avatar test");
         }
 
         static void NameChecks(GameObject scene,GameObject prefab,string id)

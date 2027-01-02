@@ -106,6 +106,8 @@ namespace Faey.Uploads
                     GUILayout.Label(T("info.before",InfoPlan.Status(info.oldVisibility)) + "\n" +
                         info.before.Summary(),EditorStyles.wordWrappedMiniLabel);
                 GUILayout.Label(info.Summary,EditorStyles.wordWrappedLabel);
+                if (info.BlankOnCreation)
+                    GUILayout.Label(T("info.blank"),EditorStyles.wordWrappedMiniLabel);
                 if (info.Publishing) EditorGUILayout.HelpBox(T("info.publicHint"),MessageType.Warning);
                 if (info.Removed != "") EditorGUILayout.HelpBox(T("info.removed",info.Removed),MessageType.Warning);
             }

@@ -386,9 +386,9 @@ namespace Faey.Uploads
                 bool imageWarning = r.source && r.Mode(id) == ThumbnailMode.Custom &&
                     detail == T("image") && AvatarThumbnail.OverridePath(r.image) == null;
                 if (!r.errorHidden && detail != warning && !imageWarning &&
-                    Notice.Draw(detail,MessageType.Error,true)) r.errorHidden = true;
+                    Notice.Draw(detail,r.status == "uploadedWarning" ? MessageType.Warning : MessageType.Error,true)) r.errorHidden = true;
             }
-            if (!string.IsNullOrEmpty(r.FailureLog) && GUILayout.Button(T("copy")))
+            if (!string.IsNullOrEmpty(r.FailureLog) && GUILayout.Button(T(r.status == "uploadedWarning" ? "copyWarning" : "copy")))
                 EditorGUIUtility.systemCopyBuffer = r.FailureLog;
             if (id != "" && GUILayout.Button(T("detach")) &&
                 EditorUtility.DisplayDialog(T("detach"),T("detachAsk",r.source.name,id),T("detach"),T("cancel")))
@@ -612,8 +612,9 @@ namespace Faey.Uploads
                     GUILayout.Label(T("platform.done",Targets.Names(Targets.Selected(r.completed))),EditorStyles.wordWrappedMiniLabel);
                 if (!string.IsNullOrEmpty(r.FailureLog))
                 {
-                    GUILayout.Label(r.FailureLog.Split('\n')[0],EditorStyles.wordWrappedLabel);
-                    if (GUILayout.Button(T("copy"))) EditorGUIUtility.systemCopyBuffer = r.FailureLog;
+                    if (r.status == "uploadedWarning") EditorGUILayout.HelpBox(r.error,MessageType.Warning);
+                    else GUILayout.Label(r.FailureLog.Split('\n')[0],EditorStyles.wordWrappedLabel);
+                    if (GUILayout.Button(T(r.status == "uploadedWarning" ? "copyWarning" : "copy"))) EditorGUIUtility.systemCopyBuffer = r.FailureLog;
                 }
                 if (!r.needsId) continue;
                 Recovery(r);

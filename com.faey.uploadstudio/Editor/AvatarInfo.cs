@@ -88,7 +88,8 @@ namespace Faey.Uploads
         public AvatarInfo before, after;
         public string oldVisibility, release, name;
         public InfoMode mode;
-        public bool reviewed;
+        public bool reviewed, creating;
+        public bool BlankOnCreation => creating && after.description == "";
         public bool Changed => !before.SameStyles(after) || !before.SameFields(after) || oldVisibility != release;
         public bool Publishing => release == "public" && oldVisibility != release;
         public string Removed => AvatarInfo.Labels(before.warnings.Except(after.warnings));
@@ -107,7 +108,7 @@ namespace Faey.Uploads
             if (mode != InfoMode.Keep && !info.Valid) throw new InvalidOperationException(T("info.invalid"));
             return new InfoPlan
             {
-                reviewed = true, mode = mode, before = before, name = data.Name,
+                reviewed = true, creating = string.IsNullOrEmpty(data.ID), mode = mode, before = before, name = data.Name,
                 after = mode == InfoMode.Keep ? before.Copy() : AvatarInfo.Read(info.Apply(data)),
                 oldVisibility = data.ReleaseStatus,
                 release = visibility == Visibility.Keep ? data.ReleaseStatus :
@@ -167,11 +168,19 @@ namespace Faey.Uploads
             if (!after.SameStyles(AvatarInfo.Read(saved))) throw new InvalidOperationException(T("info.stylesError"));
         }
 
+        internal bool MatchesUploaded(VRCAvatar data)
+        {
+            if (!reviewed || data.Name != name || data.ReleaseStatus != release) return false;
+            var actual = AvatarInfo.Read(data);
+            // New uploads can come back with the avatar name as their blank
+            // description. Normalize only the comparison copy, never the SDK record.
+            if (BlankOnCreation && actual.description == name) actual.description = "";
+            return after.SameFields(actual);
+        }
+
         internal VRCAvatar StyleCorrection(VRCAvatar data)
         {
-            var actual = AvatarInfo.Read(data);
-            if (!before.SameStyles(actual) || !after.SameFields(actual) || data.Name != name ||
-                data.ReleaseStatus != release)
+            if (!before.SameStyles(AvatarInfo.Read(data)) || !MatchesUploaded(data))
                 throw new InvalidOperationException(T("info.changed"));
             data.Styles = new VRCAvatar.AvatarStyles
             {
